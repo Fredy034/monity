@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
+import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
-import { formatMoney } from '@/lib/finance/formatting';
+import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { formatDateOnlyInTimeZone } from '@/lib/finance/recurring';
 import { useI18n } from '@/lib/i18n/client';
 
@@ -86,6 +87,7 @@ function todayDateOnly() {
 
 export function RecurringExpensesManager() {
   const { t, locale } = useI18n();
+  const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
 
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -436,7 +438,10 @@ export function RecurringExpensesManager() {
                   <p className='truncate font-semibold text-slate-900 dark:text-slate-100'>{item.name}</p>
                   <p className='text-sm text-slate-600 dark:text-slate-400'>
                     {t('recurring.amount')}:{' '}
-                    {formatMoney(item.current_amount ?? 0, { locale, currency: sourceCurrency })}
+                    {displayFinancialValue(
+                      formatMoney(item.current_amount ?? 0, { locale, currency: sourceCurrency }),
+                      shouldMask,
+                    )}
                   </p>
                   <p className='text-sm text-slate-600 dark:text-slate-400'>
                     {t('recurring.account')}: {account?.name ?? t('recurring.unknownAccount')} |{' '}
@@ -597,7 +602,10 @@ export function RecurringExpensesManager() {
                         className='flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-linear-to-r from-white to-slate-50/80 px-3 py-2 text-sm dark:border-slate-700 dark:from-slate-800/70 dark:to-slate-800/45'
                       >
                         <span className='text-slate-900 dark:text-slate-100'>
-                          {formatMoney(history.amount, { locale, currency: sourceCurrency })}
+                          {displayFinancialValue(
+                            formatMoney(history.amount, { locale, currency: sourceCurrency }),
+                            shouldMask,
+                          )}
                         </span>
                         <span className='text-xs text-slate-500 dark:text-slate-400'>
                           {t('recurring.effectiveFrom')}: {history.effective_from}

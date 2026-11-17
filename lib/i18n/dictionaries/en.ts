@@ -454,6 +454,7 @@ export const en = {
     pageSubtitle: 'Update your display name and prepare for future account and security settings.',
     accountLabel: 'Account',
     yourAccount: 'Your account',
+    hideFinancialValues: 'Hide financial values',
     editProfile: 'Edit profile',
     detailsTitle: 'Profile details',
     detailsText: 'Update the name shown in Monity and prepare for future account settings.',

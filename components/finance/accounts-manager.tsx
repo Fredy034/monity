@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
+import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
-import { formatMoney } from '@/lib/finance/formatting';
+import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { useI18n } from '@/lib/i18n/client';
 
 type Account = {
@@ -21,6 +22,7 @@ type Account = {
 
 export function AccountsManager() {
   const { t, locale } = useI18n();
+  const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [name, setName] = useState('');
@@ -184,7 +186,7 @@ export function AccountsManager() {
               </p>
               <p className='mt-1 text-sm font-medium text-emerald-600'>
                 {t('accounts.currentBalance')}:{' '}
-                {formatMoney(account.current_balance, { locale, currency: account.currency })}
+                {displayFinancialValue(formatMoney(account.current_balance, { locale, currency: account.currency }), shouldMask)}
               </p>
             </div>
             <button

@@ -5,10 +5,11 @@ import { createPortal } from 'react-dom';
 
 import { ActionButton } from '@/components/finance/action-button';
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
+import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
-import { formatMoney } from '@/lib/finance/formatting';
+import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { canLoadMoreTransactions } from '@/lib/finance/transaction-pagination';
 import { resolveTransactionDateWindow } from '@/lib/finance/transaction-period';
 import { useTransactionExport } from '@/lib/finance/use-transaction-export';
@@ -55,6 +56,7 @@ function appendWithoutDuplicates(existing: Tx[], incoming: Tx[]) {
 
 export function TransactionsManager() {
   const { t, locale } = useI18n();
+  const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
   const { exportTransactionsToPDF } = useTransactionExport();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -690,8 +692,10 @@ export function TransactionsManager() {
             </div>
             <div className='grid w-full grid-cols-2 items-center gap-2 sm:w-auto sm:grid-cols-[auto_auto_auto]'>
               <p className={`col-span-2 text-lg font-semibold sm:col-span-1 sm:mr-2 sm:text-sm ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                {tx.type === 'income' ? '+' : '-'}
-                {formatMoney(tx.amount, { locale, currency: accountMap.get(tx.account_id)?.currency })}
+                {displayFinancialValue(
+                  `${tx.type === 'income' ? '+' : '-'}${formatMoney(tx.amount, { locale, currency: accountMap.get(tx.account_id)?.currency })}`,
+                  shouldMask,
+                )}
               </p>
               <ActionButton type='button' variant='secondary' fullWidthOnMobile onClick={() => startEdit(tx)}>
                 {t('common.edit')}

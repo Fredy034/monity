@@ -9,10 +9,11 @@ import {
 } from '@/components/finance/dashboard-charts';
 import { PeriodNavigator } from '@/components/finance/period-navigator';
 import { SmartInsights } from '@/components/finance/smart-insights';
+import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
-import { formatMoney } from '@/lib/finance/formatting';
+import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import type { DashboardComparisons } from '@/lib/finance/dashboard-analytics';
 import { buildDeterministicInsights } from '@/lib/finance/insights';
 import type { AiInsightResult } from '@/lib/finance/ai-insights';
@@ -67,6 +68,7 @@ const QUICK_ADD_STORAGE_KEY = 'monity.dashboard.quickAddOpen';
 
 export function DashboardOverview() {
   const { t, locale } = useI18n();
+  const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
   const { exportDashboardToPDF } = useDashboardExport();
   const currentYear = new Date().getUTCFullYear();
@@ -102,7 +104,8 @@ export function DashboardOverview() {
   const defaultCurrency = data?.accounts[0]?.currency ?? 'USD';
   const deterministicInsights = useMemo(() => {
     if (!data) return [];
-    const money = (value: number) => formatMoney(value, { locale, currency: defaultCurrency });
+    const money = (value: number) =>
+      displayFinancialValue(formatMoney(value, { locale, currency: defaultCurrency }), shouldMask);
     return buildDeterministicInsights(
       {
         totals: {
@@ -151,7 +154,7 @@ export function DashboardOverview() {
         }),
       },
     );
-  }, [data, defaultCurrency, locale, t]);
+  }, [data, defaultCurrency, locale, shouldMask, t]);
 
   useEffect(() => {
     const stored = window.localStorage.getItem(QUICK_ADD_STORAGE_KEY);
@@ -623,7 +626,7 @@ export function DashboardOverview() {
                   <div key={item.id} className={financeUi.listRow}>
                     <span className='font-medium text-slate-800 dark:text-slate-100'>{item.name}</span>
                     <span className='max-w-full text-right break-all text-emerald-600'>
-                      {formatMoney(item.current_balance, { locale, currency: item.currency })}
+                      {displayFinancialValue(formatMoney(item.current_balance, { locale, currency: item.currency }), shouldMask)}
                     </span>
                   </div>
                 ))}
@@ -646,8 +649,8 @@ export function DashboardOverview() {
                       <span
                         className={`max-w-full text-right break-all ${item.is_exceeded ? 'text-rose-600' : 'text-emerald-600'}`}
                       >
-                        {formatMoney(item.spent, { locale, currency: defaultCurrency })} /{' '}
-                        {formatMoney(item.limit_amount, { locale, currency: defaultCurrency })}
+                        {displayFinancialValue(formatMoney(item.spent, { locale, currency: defaultCurrency }), shouldMask)} /{' '}
+                        {displayFinancialValue(formatMoney(item.limit_amount, { locale, currency: defaultCurrency }), shouldMask)}
                       </span>
                     </div>
                     <div className='mt-2 h-2 rounded-full bg-slate-200 dark:bg-slate-700'>
@@ -690,12 +693,14 @@ export function DashboardOverview() {
                   <span
                     className={`max-w-full break-all font-semibold min-[420px]:text-right ${item.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}
                   >
-                    {item.type === 'income' ? '+' : '-'}
-                    {formatMoney(item.amount, {
-                      locale,
-                      currency:
-                        data.accounts.find((account) => account.id === item.account_id)?.currency ?? defaultCurrency,
-                    })}
+                    {displayFinancialValue(
+                      `${item.type === 'income' ? '+' : '-'}${formatMoney(item.amount, {
+                        locale,
+                        currency:
+                          data.accounts.find((account) => account.id === item.account_id)?.currency ?? defaultCurrency,
+                      })}`,
+                      shouldMask,
+                    )}
                   </span>
                 </div>
               ))}
@@ -720,11 +725,13 @@ function StatCard({
   locale: string;
   highlight: string;
 }) {
+  const { shouldMask } = useFinancialPrivacy();
+
   return (
     <article className={`${financeUi.formCard} min-w-0`}>
       <p className='text-xs uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400'>{label}</p>
       <p className={`mt-2 max-w-full break-all text-xl font-semibold sm:text-2xl ${highlight}`}>
-        {formatMoney(value, { locale, currency })}
+        {displayFinancialValue(formatMoney(value, { locale, currency }), shouldMask)}
       </p>
     </article>
   );

@@ -1,5 +1,13 @@
 const DEFAULT_CURRENCY = 'USD';
 
+export function displayFinancialValue(formattedValue: string, shouldMask: boolean) {
+  return shouldMask ? '****' : formattedValue;
+}
+
+export function maskFinancialText(value: string, shouldMask: boolean) {
+  return shouldMask ? value.replace(/(?:[+-]?\s*)?(?:[$€£]\s*)?\d[\d.,]*%?/g, '****') : value;
+}
+
 function normalizeCurrency(value?: string) {
   if (!value) return DEFAULT_CURRENCY;
   const normalized = value.trim().toUpperCase();

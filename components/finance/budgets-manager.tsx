@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
+import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
-import { formatMoney } from '@/lib/finance/formatting';
+import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { useI18n } from '@/lib/i18n/client';
 
 type Budget = {
@@ -29,6 +30,7 @@ function currentMonthStart() {
 
 export function BudgetsManager() {
   const { t, locale } = useI18n();
+  const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -192,7 +194,9 @@ export function BudgetsManager() {
                 <p className='text-sm text-slate-600'>{budget.period_month}</p>
               </div>
               <div className='flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start'>
-                <p className='font-semibold text-amber-600'>{formatMoney(budget.limit_amount, { locale })}</p>
+                <p className='font-semibold text-amber-600'>
+                  {displayFinancialValue(formatMoney(budget.limit_amount, { locale }), shouldMask)}
+                </p>
                 <button
                   type='button'
                   className={`${financeUi.dangerButton} w-full sm:w-auto`}

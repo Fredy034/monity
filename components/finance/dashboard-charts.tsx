@@ -20,6 +20,7 @@ import {
 } from 'recharts';
 
 import { financeUi } from '@/components/finance/ui';
+import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import type { CategoryTrendPoint } from '@/lib/finance/dashboard-analytics';
 import { formatMonthLabel } from '@/lib/finance/dates';
 import { formatMoney } from '@/lib/finance/formatting';
@@ -146,6 +147,7 @@ export function CategorySpendingTrendChart({
   subtitle: string;
   emptyText: string;
 }) {
+  const { shouldMask } = useFinancialPrivacy();
   const rows = trend.months.map((month, index) => {
     const row: Record<string, string | number> = {
       month: `${formatMonthLabel(month.month, locale)} ${String(month.year).slice(-2)}`,
@@ -167,10 +169,13 @@ export function CategorySpendingTrendChart({
             <LineChart data={rows}>
               <CartesianGrid strokeDasharray='3 3' stroke='#e2e8f0' vertical={false} />
               <XAxis dataKey='month' tick={{ fill: '#475569', fontSize: 12 }} />
-              <YAxis tick={{ fill: '#475569', fontSize: 12 }} tickFormatter={(value) => compactMoney(value)} />
+              <YAxis
+                tick={{ fill: '#475569', fontSize: 12 }}
+                tickFormatter={(value) => (shouldMask ? '****' : compactMoney(value))}
+              />
               <Tooltip
                 {...chartTooltipProps}
-                formatter={(value: unknown) => formatMoney(Number(value), { locale, currency })}
+                formatter={(value: unknown) => (shouldMask ? '****' : formatMoney(Number(value), { locale, currency }))}
               />
               <Legend />
               {trend.series.map((series) => (
@@ -206,6 +211,7 @@ export function DashboardCharts({
   currency: string;
   copy: DashboardChartCopy;
 }) {
+  const { shouldMask } = useFinancialPrivacy();
   const monthlyData = charts.monthly_cash_flow.map((item) => ({
     ...item,
     month_label: formatMonthLabel(item.month_index, locale),
@@ -229,10 +235,13 @@ export function DashboardCharts({
               <BarChart data={monthlyData} barGap={6}>
                 <CartesianGrid strokeDasharray='3 3' stroke='#e2e8f0' vertical={false} />
                 <XAxis dataKey='month_label' tick={{ fill: '#475569', fontSize: 12 }} />
-                <YAxis tick={{ fill: '#475569', fontSize: 12 }} tickFormatter={(value) => compactMoney(value)} />
+                <YAxis
+                  tick={{ fill: '#475569', fontSize: 12 }}
+                  tickFormatter={(value) => (shouldMask ? '****' : compactMoney(value))}
+                />
                 <Tooltip
                   {...chartTooltipProps}
-                  formatter={(value: unknown) => formatMoney(Number(value), { locale, currency })}
+                  formatter={(value: unknown) => (shouldMask ? '****' : formatMoney(Number(value), { locale, currency }))}
                   labelFormatter={(label) => `${label} ${charts.selected_year}`}
                 />
                 <Legend />
@@ -264,10 +273,13 @@ export function DashboardCharts({
                 </defs>
                 <CartesianGrid strokeDasharray='3 3' stroke='#e2e8f0' vertical={false} />
                 <XAxis dataKey='month_label' tick={{ fill: '#475569', fontSize: 12 }} />
-                <YAxis tick={{ fill: '#475569', fontSize: 12 }} tickFormatter={(value) => compactMoney(value)} />
+                <YAxis
+                  tick={{ fill: '#475569', fontSize: 12 }}
+                  tickFormatter={(value) => (shouldMask ? '****' : compactMoney(value))}
+                />
                 <Tooltip
                   {...chartTooltipProps}
-                  formatter={(value: unknown) => formatMoney(Number(value), { locale, currency })}
+                  formatter={(value: unknown) => (shouldMask ? '****' : formatMoney(Number(value), { locale, currency }))}
                   labelFormatter={(label) => `${label} ${charts.selected_year}`}
                 />
                 <Area
@@ -314,7 +326,7 @@ export function DashboardCharts({
                   </Pie>
                   <Tooltip
                     {...chartTooltipProps}
-                    formatter={(value: unknown) => formatMoney(Number(value), { locale, currency })}
+                    formatter={(value: unknown) => (shouldMask ? '****' : formatMoney(Number(value), { locale, currency }))}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -339,11 +351,11 @@ export function DashboardCharts({
                       </span>
 
                       <span className='shrink-0 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400'>
-                        {item.percent.toFixed(1)}%
+                        {shouldMask ? '****' : `${item.percent.toFixed(1)}%`}
                       </span>
                     </div>
                     <span className='font-semibold text-amber-600'>
-                      {formatMoney(item.spent, { locale, currency })}
+                      {shouldMask ? '****' : formatMoney(item.spent, { locale, currency })}
                     </span>
                   </span>
                 </div>
@@ -369,7 +381,7 @@ export function DashboardCharts({
                 <XAxis
                   type='number'
                   tick={{ fill: '#475569', fontSize: 12 }}
-                  tickFormatter={(value) => compactMoney(value)}
+                  tickFormatter={(value) => (shouldMask ? '****' : compactMoney(value))}
                 />
                 <YAxis
                   dataKey='account_name'
@@ -380,7 +392,7 @@ export function DashboardCharts({
                 />
                 <Tooltip
                   {...chartTooltipProps}
-                  formatter={(value: unknown) => formatMoney(Number(value), { locale, currency })}
+                  formatter={(value: unknown) => (shouldMask ? '****' : formatMoney(Number(value), { locale, currency }))}
                 />
                 <Bar dataKey='spent' name={copy.expenses} radius={[0, 8, 8, 0]} fill='#f97316' />
               </BarChart>

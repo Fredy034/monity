@@ -130,4 +130,4 @@ Available languages:
 - Serverless functions have single endpoint (no subpaths)
 - Storage: Upload files to buckets, store URLs in database
 - AI operations are OpenAI-compatible
-- **EXTRA IMPORTANT**: Use Tailwind CSS 3.4 (do not upgrade to v4). Lock these dependencies in `package.json`
+- **EXTRA IMPORTANT**: Use Tailwind CSS v4 to match the dependencies already locked in `package.json` (`tailwindcss` and `@tailwindcss/postcss`).

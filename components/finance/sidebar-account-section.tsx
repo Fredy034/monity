@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 import { LogoutButton } from '@/components/auth/logout-button';
+import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { financeUi } from '@/components/finance/ui';
 import { useI18n } from '@/lib/i18n/client';
 import Image from 'next/image';
@@ -22,6 +23,33 @@ function getInitials(name: string, fallbackEmail: string) {
   if (words.length === 0) return 'U';
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return `${words[0][0] ?? ''}${words[1][0] ?? ''}`.toUpperCase();
+}
+
+function FinancialValuesToggle() {
+  const { t } = useI18n();
+  const { isHidden, isReady, setIsHidden } = useFinancialPrivacy();
+
+  return (
+    <button
+      type='button'
+      role='switch'
+      aria-checked={isHidden}
+      aria-label={t('profile.hideFinancialValues')}
+      disabled={!isReady}
+      onClick={() => setIsHidden((hidden) => !hidden)}
+      className='flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800/60'
+    >
+      <span>{t('profile.hideFinancialValues')}</span>
+      <span
+        aria-hidden='true'
+        className={`relative h-6 w-11 shrink-0 rounded-full transition ${isHidden ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'}`}
+      >
+        <span
+          className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow transition ${isHidden ? 'left-6' : 'left-1'}`}
+        />
+      </span>
+    </button>
+  );
 }
 
 export function SidebarAccountSection({
@@ -84,13 +112,14 @@ export function SidebarAccountSection({
           {avatar}
         </button>
         {isOpen ? (
-          <div className='absolute right-0 z-40 mt-2 grid w-56 gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900'>
+          <div className='absolute right-0 top-full z-40 mt-2 grid w-56 gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900'>
             <div className='min-w-0 border-b border-slate-200 px-1 pb-3 dark:border-slate-700'>
               <p className='truncate text-sm font-semibold text-slate-900 dark:text-slate-100'>
                 {displayName || t('profile.yourAccount')}
               </p>
               {email ? <p className='mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400'>{email}</p> : null}
             </div>
+            <FinancialValuesToggle />
             <Link className={financeUi.secondaryButton} href={withLocale('/settings/profile')} onClick={() => setIsOpen(false)}>
               {t('profile.editProfile')}
             </Link>
@@ -120,6 +149,7 @@ export function SidebarAccountSection({
       </button>
       {isOpen ? (
         <div className='absolute bottom-14 left-0 grid w-full grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900'>
+          <FinancialValuesToggle />
           <Link
             className={financeUi.secondaryButton}
             href={withLocale('/settings/profile')}

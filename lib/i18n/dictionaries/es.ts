@@ -457,6 +457,7 @@ export const es = {
     pageSubtitle: 'Actualiza tu nombre visible y prepara futuras opciones de cuenta y seguridad.',
     accountLabel: 'Cuenta',
     yourAccount: 'Tu cuenta',
+    hideFinancialValues: 'Ocultar valores financieros',
     editProfile: 'Editar perfil',
     detailsTitle: 'Detalles del perfil',
     detailsText: 'Actualiza el nombre que se muestra en Monity y prepara futuras opciones de cuenta.',
