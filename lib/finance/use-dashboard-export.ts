@@ -17,8 +17,10 @@ export interface DashboardExportOptions {
     recent_transactions: Array<{
       id: string;
       account_id: string;
-      category_id: string;
-      type: 'income' | 'expense';
+      category_id: string | null;
+      transfer_account_id?: string | null;
+      transfer_amount?: number | null;
+      type: 'income' | 'expense' | 'transfer';
       amount: number;
       description: string | null;
       transaction_date: string;
@@ -33,6 +35,7 @@ export interface DashboardExportOptions {
       selected_year: number;
       selected_month: number;
       selected_account_id: string | null;
+      selected_currency: string;
       available_years: number[];
       monthly_cash_flow: Array<{
         month_index: number;
@@ -62,6 +65,7 @@ export interface DashboardExportOptions {
       spent: number;
       utilization_percent: number;
       is_exceeded: boolean;
+      currency: string;
     }>;
   };
   locale: string;
@@ -130,7 +134,7 @@ export function useDashboardExport() {
     const pageHeight = pdf.internal.pageSize.getHeight();
     const margin = 12;
     const contentWidth = pageWidth - margin * 2;
-    const defaultCurrency = data.accounts[0]?.currency ?? 'USD';
+    const defaultCurrency = data.charts.selected_currency || data.accounts[0]?.currency || 'USD';
     const accountMap = new Map(data.accounts.map((account) => [account.id, account]));
     const dateFormatter = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
     const generatedOn = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date());
@@ -300,9 +304,9 @@ export function useDashboardExport() {
         setText(pdf, '#0f172a');
         pdf.text(budget.category_name, margin + 2, y + 3.8);
         pdf.text(
-          `${formatMoney(budget.spent, { locale, currency: defaultCurrency })} / ${formatMoney(budget.limit_amount, {
+          `${formatMoney(budget.spent, { locale, currency: budget.currency })} / ${formatMoney(budget.limit_amount, {
             locale,
-            currency: defaultCurrency,
+            currency: budget.currency,
           })}`,
           pageWidth - margin - 2,
           y + 3.8,
@@ -361,10 +365,9 @@ export function useDashboardExport() {
       data.recent_transactions.forEach((transaction, index) => {
         const description = transaction.description || t('dashboard.noDescription');
         const accountCurrency = accountMap.get(transaction.account_id)?.currency ?? defaultCurrency;
-        const amountText = `${transaction.type === 'income' ? '+' : '-'}${formatMoney(transaction.amount, {
-          locale,
-          currency: accountCurrency,
-        })}`;
+        const amountText = transaction.type === 'transfer'
+          ? `${formatMoney(transaction.amount, { locale, currency: accountCurrency })} → ${formatMoney(transaction.transfer_amount ?? transaction.amount, { locale, currency: accountMap.get(transaction.transfer_account_id ?? '')?.currency ?? accountCurrency })}`
+          : `${transaction.type === 'income' ? '+' : '-'}${formatMoney(transaction.amount, { locale, currency: accountCurrency })}`;
         const descriptionLines = pdf.splitTextToSize(description, titleWidth);
         const rowHeight = Math.max(descriptionLines.length * 4.2 + 3.5, 8);
         y = ensureSpace(pdf, y, rowHeight, margin);

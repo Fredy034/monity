@@ -13,6 +13,7 @@ import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { canLoadMoreTransactions } from '@/lib/finance/transaction-pagination';
 import { resolveTransactionDateWindow } from '@/lib/finance/transaction-period';
 import { useTransactionExport } from '@/lib/finance/use-transaction-export';
+import { transactionCsvTemplate } from '@/lib/finance/transaction-csv';
 import { useI18n } from '@/lib/i18n/client';
 
 type Account = { id: string; name: string; currency: string; is_active: boolean };
@@ -20,8 +21,10 @@ type Category = { id: string; name: string; type: 'income' | 'expense'; color: s
 type Tx = {
   id: string;
   account_id: string;
-  category_id: string;
-  type: 'income' | 'expense';
+  category_id: string | null;
+  transfer_account_id?: string | null;
+  transfer_amount?: number | null;
+  type: 'income' | 'expense' | 'transfer';
   amount: number;
   description: string | null;
   transaction_date: string;
@@ -34,6 +37,16 @@ type TransactionsPagePayload = {
     hasMore?: boolean;
   };
   message?: string;
+};
+
+type CsvPreview = {
+  action: 'preview' | 'commit';
+  total: number;
+  valid: number;
+  invalid: number;
+  duplicates: number;
+  imported: number;
+  rows: Array<{ line: number; values: Record<string, string>; errors: string[]; duplicate: boolean }>;
 };
 
 const ADD_PANEL_STORAGE_KEY = 'monity.transactions.addPanelOpen';
@@ -68,14 +81,18 @@ export function TransactionsManager() {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [type, setType] = useState<'income' | 'expense'>('expense');
+  const [type, setType] = useState<'income' | 'expense' | 'transfer'>('expense');
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [transferAccountId, setTransferAccountId] = useState('');
+  const [transferAmount, setTransferAmount] = useState('0');
   const [amount, setAmount] = useState('0');
   const [description, setDescription] = useState('');
   const [transactionDate, setTransactionDate] = useState(new Date().toISOString().slice(0, 10));
   const [editingTx, setEditingTx] = useState<Tx | null>(null);
   const [editingCategoryId, setEditingCategoryId] = useState('');
+  const [editingTransferAccountId, setEditingTransferAccountId] = useState('');
+  const [editingTransferAmount, setEditingTransferAmount] = useState('0');
   const [editingAmount, setEditingAmount] = useState('0');
   const [editingDescription, setEditingDescription] = useState('');
   const [editingDate, setEditingDate] = useState(new Date().toISOString().slice(0, 10));
@@ -85,11 +102,15 @@ export function TransactionsManager() {
   const [deleteTarget, setDeleteTarget] = useState<Tx | null>(null);
   const [isAddPanelOpen, setIsAddPanelOpen] = useState(false);
   const [isFiltersPanelOpen, setIsFiltersPanelOpen] = useState(false);
+  const [isCsvPanelOpen, setIsCsvPanelOpen] = useState(false);
+  const [csvText, setCsvText] = useState('');
+  const [csvPreview, setCsvPreview] = useState<CsvPreview | null>(null);
+  const [isCsvBusy, setIsCsvBusy] = useState(false);
   const [hasLoadedPanelPreferences, setHasLoadedPanelPreferences] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
-  const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'income' | 'expense' | 'transfer'>('all');
   const [filterCategoryId, setFilterCategoryId] = useState('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -99,11 +120,12 @@ export function TransactionsManager() {
   const transactionsRequestIdRef = useRef(0);
   const isResetPendingRef = useRef(false);
 
-  const filteredCategories = categories.filter((item) => item.type === type);
+  const filteredCategories = type === 'transfer' ? [] : categories.filter((item) => item.type === type);
   const accountMap = useMemo(() => new Map(accounts.map((item) => [item.id, item])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const filterCategories = useMemo(() => {
     if (filterType === 'all') return categories;
+    if (filterType === 'transfer') return [];
     return categories.filter((category) => category.type === filterType);
   }, [categories, filterType]);
   const dateWindow = useMemo(
@@ -267,7 +289,7 @@ export function TransactionsManager() {
     event.preventDefault();
 
     const selectedAccountId = accountId || accounts[0]?.id;
-    const selectedCategoryId = categoryId || filteredCategories[0]?.id;
+    const selectedCategoryId = type === 'transfer' ? null : categoryId || filteredCategories[0]?.id;
 
     if (!selectedAccountId) {
       const message = t('transactions.accountRequired');
@@ -276,7 +298,7 @@ export function TransactionsManager() {
       return;
     }
 
-    if (!selectedCategoryId) {
+    if (type !== 'transfer' && !selectedCategoryId) {
       const message = t('transactions.categoryRequired');
       setError(message);
       addToast({ title: t('transactions.categoryRequiredTitle'), description: message, variant: 'error' });
@@ -289,8 +311,9 @@ export function TransactionsManager() {
       body: JSON.stringify({
         type,
         accountId: selectedAccountId,
-        categoryId: selectedCategoryId,
+        ...(selectedCategoryId ? { categoryId: selectedCategoryId } : {}),
         amount: Number(amount),
+        ...(type === 'transfer' ? { transferAccountId, transferAmount: Number(transferAmount) } : {}),
         description,
         transactionDate,
       }),
@@ -304,6 +327,9 @@ export function TransactionsManager() {
       return;
     }
 
+    setTransferAccountId('');
+    setTransferAmount('0');
+    setCategoryId('');
     setDescription('');
     setAmount('0');
     addToast({ title: t('transactions.createSuccessTitle'), description: t('transactions.createSuccessText') });
@@ -334,7 +360,9 @@ export function TransactionsManager() {
 
   function startEdit(tx: Tx) {
     setEditingTx(tx);
-    setEditingCategoryId(tx.category_id);
+    setEditingCategoryId(tx.category_id ?? '');
+    setEditingTransferAccountId(tx.transfer_account_id ?? '');
+    setEditingTransferAmount(String(tx.transfer_amount ?? tx.amount));
     setEditingAmount(String(tx.amount));
     setEditingDescription(tx.description ?? '');
     setEditingDate(tx.transaction_date);
@@ -355,7 +383,7 @@ export function TransactionsManager() {
     const nextCategoryId = editingCategoryId || editingTx.category_id;
     const parsedAmount = Number(editingAmount);
 
-    if (!nextCategoryId) {
+    if (editingTx.type !== 'transfer' && !nextCategoryId) {
       const message = t('transactions.categoryRequired');
       setError(message);
       addToast({ title: t('transactions.categoryRequiredTitle'), description: message, variant: 'error' });
@@ -377,8 +405,11 @@ export function TransactionsManager() {
         body: JSON.stringify({
           type: editingTx.type,
           accountId: editingTx.account_id,
-          categoryId: nextCategoryId,
+          ...(nextCategoryId ? { categoryId: nextCategoryId } : {}),
           amount: parsedAmount,
+          ...(editingTx.type === 'transfer'
+            ? { transferAccountId: editingTransferAccountId, transferAmount: Number(editingTransferAmount) }
+            : {}),
           description: editingDescription,
           transactionDate: editingDate,
         }),
@@ -447,6 +478,107 @@ export function TransactionsManager() {
     }
   }
 
+  function downloadTextFile(content: string, filename: string, mimeType: string) {
+    const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadTemplate() {
+    downloadTextFile(transactionCsvTemplate(), 'monity-transactions-template.csv', 'text/csv;charset=utf-8');
+  }
+
+  function currentCsvFilters() {
+    const params = new URLSearchParams();
+    if (filterType !== 'all') params.set('type', filterType);
+    if (filterCategoryId !== 'all') params.set('categoryId', filterCategoryId);
+    if (dateWindow.fromDate) params.set('fromDate', dateWindow.fromDate);
+    if (dateWindow.toDate) params.set('toDate', dateWindow.toDate);
+    if (minAmount.trim()) params.set('minAmount', minAmount.trim());
+    if (maxAmount.trim()) params.set('maxAmount', maxAmount.trim());
+    if (debouncedSearchQuery.trim()) params.set('search', debouncedSearchQuery.trim());
+    return params;
+  }
+
+  async function handleCsvExport() {
+    setIsCsvBusy(true);
+    try {
+      const response = await fetch(`/api/transactions/export?${currentCsvFilters().toString()}`);
+      if (!response.ok) {
+        const payload = await response.json();
+        throw new Error(payload.message ?? t('transactions.csvExportFailed'));
+      }
+      downloadTextFile(await response.text(), 'monity-transactions.csv', 'text/csv;charset=utf-8');
+      addToast({ title: t('transactions.csvExportSuccessTitle'), description: t('transactions.csvExportSuccessText') });
+    } catch (exportError) {
+      addToast({ title: t('transactions.csvExportFailed'), description: exportError instanceof Error ? exportError.message : t('transactions.csvExportFailed'), variant: 'error' });
+    } finally {
+      setIsCsvBusy(false);
+    }
+  }
+
+  async function previewCsv(file: File) {
+    setIsCsvBusy(true);
+    setCsvPreview(null);
+    try {
+      const text = await file.text();
+      setCsvText(text);
+      const response = await fetch('/api/transactions/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ csv: text, action: 'preview' }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message ?? t('transactions.csvImportFailed'));
+      setCsvPreview(payload.data as CsvPreview);
+    } catch (previewError) {
+      addToast({ title: t('transactions.csvImportFailed'), description: previewError instanceof Error ? previewError.message : t('transactions.csvImportFailed'), variant: 'error' });
+    } finally {
+      setIsCsvBusy(false);
+    }
+  }
+
+  async function commitCsvImport() {
+    if (!csvText || !csvPreview || csvPreview.invalid > 0 || isCsvBusy) return;
+    setIsCsvBusy(true);
+    try {
+      const response = await fetch('/api/transactions/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ csv: csvText, action: 'commit' }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message ?? t('transactions.csvImportFailed'));
+      const result = payload.data as CsvPreview;
+      setCsvPreview(result);
+      setCsvText('');
+      addToast({ title: t('transactions.csvImportSuccessTitle'), description: t('transactions.csvImportedCount').replace('{count}', String(result.imported)) });
+      await fetchTransactions({ reset: true });
+    } catch (commitError) {
+      addToast({ title: t('transactions.csvImportFailed'), description: commitError instanceof Error ? commitError.message : t('transactions.csvImportFailed'), variant: 'error' });
+    } finally {
+      setIsCsvBusy(false);
+    }
+  }
+
+  function downloadCsvErrorReport() {
+    if (!csvPreview) return;
+    const escape = (value: string) => {
+      const safe = /^[\s]*[=+@-]/.test(value) ? `'${value}` : value;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+    const lines = [
+      ['row', 'error', 'date', 'type', 'account', 'category', 'amount', 'description', 'destination_account', 'destination_amount'].join(','),
+      ...csvPreview.rows.filter((row) => row.errors.length).map((row) =>
+        [String(row.line), row.errors.map((errorCode) => t(`transactions.csvError_${errorCode}`)).join('; '), ...Object.values(row.values)].map(escape).join(','),
+      ),
+    ];
+    downloadTextFile(`\uFEFF${lines.join('\r\n')}`, 'monity-transactions-errors.csv', 'text/csv;charset=utf-8');
+  }
+
   return (
     <div className='space-y-6'>
       <section className={financeUi.formCard}>
@@ -471,23 +603,83 @@ export function TransactionsManager() {
             >
               {isExporting ? t('transactions.exporting') : t('transactions.exportPDF')}
             </ActionButton>
+            <ActionButton type='button' variant='secondary' className='w-full sm:w-auto' onClick={() => setIsCsvPanelOpen((value) => !value)}>
+              {isCsvPanelOpen ? t('transactions.hideCsvTools') : t('transactions.csvTools')}
+            </ActionButton>
+            <ActionButton type='button' variant='secondary' className='w-full sm:w-auto' onClick={handleCsvExport} disabled={isCsvBusy}>
+              {isCsvBusy ? t('transactions.exporting') : t('transactions.exportCSV')}
+            </ActionButton>
           </div>
         </div>
+
+        {isCsvPanelOpen ? (
+          <div className={`${financeUi.formCard} mt-4 space-y-4`}>
+            <p className='text-sm text-slate-600 dark:text-slate-300'>{t('transactions.csvTemplateHelp')}</p>
+            <div className='flex flex-wrap gap-2'>
+              <ActionButton type='button' variant='secondary' onClick={downloadTemplate}>{t('transactions.downloadTemplate')}</ActionButton>
+              <label className={`${financeUi.secondaryButton} inline-flex cursor-pointer items-center`}>
+                {isCsvBusy ? t('transactions.csvChecking') : t('transactions.chooseCsv')}
+                <input type='file' accept='.csv,text/csv' className='sr-only' disabled={isCsvBusy}
+                  onChange={(event) => { const file = event.target.files?.[0]; if (file) void previewCsv(file); event.currentTarget.value = ''; }} />
+              </label>
+            </div>
+            {csvPreview ? (
+              <div className='space-y-3' aria-live='polite'>
+                <p className='text-sm text-slate-700 dark:text-slate-200'>
+                  {t('transactions.csvPreviewSummary').replace('{total}', String(csvPreview.total)).replace('{valid}', String(csvPreview.valid)).replace('{invalid}', String(csvPreview.invalid)).replace('{duplicates}', String(csvPreview.duplicates))}
+                </p>
+                {csvPreview.rows.some((row) => row.errors.length) ? (
+                  <ActionButton type='button' variant='secondary' onClick={downloadCsvErrorReport}>{t('transactions.downloadErrorReport')}</ActionButton>
+                ) : null}
+                <div className='max-h-80 overflow-auto rounded-xl border border-slate-200 dark:border-slate-700'>
+                  <table className='min-w-full text-left text-sm'>
+                    <thead className='sticky top-0 bg-slate-100 dark:bg-slate-800'><tr>
+                      <th className='p-2'>{t('transactions.csvRow')}</th><th className='p-2'>{t('transactions.date')}</th>
+                      <th className='p-2'>{t('transactions.type')}</th><th className='p-2'>{t('transactions.account')}</th>
+                      <th className='p-2'>{t('transactions.amount')}</th><th className='p-2'>{t('transactions.csvStatus')}</th>
+                    </tr></thead>
+                    <tbody>{csvPreview.rows.slice(0, 100).map((row) => (
+                      <tr key={row.line} className='border-t border-slate-200 dark:border-slate-700'>
+                        <td className='p-2'>{row.line}</td><td className='p-2'>{row.values.date}</td>
+                        <td className='p-2'>{row.values.type}</td><td className='p-2'>{row.values.account}</td>
+                        <td className='p-2'>{displayFinancialValue(row.values.amount, shouldMask)}</td>
+                        <td className='p-2'>{row.errors.length ? row.errors.map((code) => t(`transactions.csvError_${code}`)).join(', ') : row.duplicate ? t('transactions.csvDuplicate') : t('transactions.csvReady')}</td>
+                      </tr>
+                    ) )}</tbody>
+                  </table>
+                </div>
+                {csvPreview.invalid === 0 && csvPreview.action === 'preview' ? (
+                  <ActionButton type='button' variant='primary' onClick={commitCsvImport} disabled={isCsvBusy || csvPreview.valid === csvPreview.duplicates}>
+                    {isCsvBusy ? t('transactions.csvImporting') : t('transactions.importCsv')}
+                  </ActionButton>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {isAddPanelOpen ? (
           <form className='mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-6' onSubmit={onCreate}>
             <div>
               <label className={financeUi.label}>{t('transactions.type')}</label>
-              <StyledSelect value={type} onChange={(event) => setType(event.target.value as 'income' | 'expense')}>
+              <StyledSelect value={type} onChange={(event) => {
+                setType(event.target.value as 'income' | 'expense' | 'transfer');
+                setCategoryId('');
+              }}>
                 <option value='expense'>{t('dashboard.expense')}</option>
                 <option value='income'>{t('dashboard.income')}</option>
+                <option value='transfer'>{t('transactions.transfer')}</option>
               </StyledSelect>
             </div>
             <div>
               <label className={financeUi.label}>{t('transactions.account')}</label>
               <StyledSelect
                 value={accountId || accounts[0]?.id || ''}
-                onChange={(event) => setAccountId(event.target.value)}
+                onChange={(event) => {
+                  const nextAccountId = event.target.value;
+                  setAccountId(nextAccountId);
+                  if (nextAccountId === transferAccountId) setTransferAccountId('');
+                }}
                 required
               >
                 {accounts.map((account) => (
@@ -497,6 +689,23 @@ export function TransactionsManager() {
                 ))}
               </StyledSelect>
             </div>
+            {type === 'transfer' ? (
+              <div>
+                <label className={financeUi.label}>{t('transactions.destinationAccount')}</label>
+                <StyledSelect value={transferAccountId} onChange={(event) => {
+                  const nextAccountId = event.target.value;
+                  setTransferAccountId(nextAccountId);
+                  if (accountMap.get(accountId || accounts[0]?.id || '')?.currency === accountMap.get(nextAccountId)?.currency) {
+                    setTransferAmount(amount);
+                  }
+                }} required>
+                  <option value=''>{t('transactions.selectDestinationAccount')}</option>
+                  {accounts.filter((account) => account.id !== (accountId || accounts[0]?.id)).map((account) => (
+                    <option key={account.id} value={account.id}>{account.name} · {account.currency}</option>
+                  ))}
+                </StyledSelect>
+              </div>
+            ) : (
             <div>
               <label className={financeUi.label}>{t('transactions.category')}</label>
               <StyledSelect
@@ -511,6 +720,7 @@ export function TransactionsManager() {
                 ))}
               </StyledSelect>
             </div>
+            )}
             <div>
               <label className={financeUi.label}>{t('transactions.amount')}</label>
               <input
@@ -518,13 +728,26 @@ export function TransactionsManager() {
                 step='0.01'
                 className={financeUi.input}
                 value={amount}
-                onChange={(event) => setAmount(event.target.value)}
+                onChange={(event) => {
+                  const nextAmount = event.target.value;
+                  setAmount(nextAmount);
+                  if (type === 'transfer' && accountMap.get(accountId || accounts[0]?.id || '')?.currency === accountMap.get(transferAccountId)?.currency) {
+                    setTransferAmount(nextAmount);
+                  }
+                }}
                 onFocus={() => {
                   if (amount === '0') setAmount('');
                 }}
                 required
               />
             </div>
+            {type === 'transfer' ? (
+              <div>
+                <label className={financeUi.label}>{t('transactions.destinationAmount')}</label>
+                <input type='number' step='0.01' className={financeUi.input} value={transferAmount}
+                  onChange={(event) => setTransferAmount(event.target.value)} required />
+              </div>
+            ) : null}
             <div>
               <label className={financeUi.label}>{t('transactions.date')}</label>
               <input
@@ -575,7 +798,7 @@ export function TransactionsManager() {
               <StyledSelect
                 value={filterType}
                 onChange={(event) => {
-                  const nextType = event.target.value as 'all' | 'income' | 'expense';
+                  const nextType = event.target.value as 'all' | 'income' | 'expense' | 'transfer';
                   setFilterType(nextType);
                   setFilterCategoryId('all');
                 }}
@@ -583,6 +806,7 @@ export function TransactionsManager() {
                 <option value='all'>{t('transactions.allTypes')}</option>
                 <option value='expense'>{t('dashboard.expense')}</option>
                 <option value='income'>{t('dashboard.income')}</option>
+                <option value='transfer'>{t('transactions.transfer')}</option>
               </StyledSelect>
             </div>
 
@@ -684,16 +908,21 @@ export function TransactionsManager() {
               </p>
               <div className='mt-1 flex flex-wrap items-center gap-2'>
                 <p className='text-sm text-slate-600 dark:text-slate-400'>{tx.transaction_date}</p>
-                <CategoryBadge
-                  category={categoryMap.get(tx.category_id)}
-                  fallbackLabel={t('transactions.unknownCategory')}
-                />
+                {tx.type === 'transfer' ? (
+                  <span className='rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'>
+                    {t('transactions.transfer')} · {accountMap.get(tx.account_id)?.name} → {accountMap.get(tx.transfer_account_id ?? '')?.name ?? t('transactions.unknownAccount')}
+                  </span>
+                ) : (
+                  <CategoryBadge category={categoryMap.get(tx.category_id ?? '')} fallbackLabel={t('transactions.unknownCategory')} />
+                )}
               </div>
             </div>
             <div className='grid w-full grid-cols-2 items-center gap-2 sm:w-auto sm:grid-cols-[auto_auto_auto]'>
-              <p className={`col-span-2 text-lg font-semibold sm:col-span-1 sm:mr-2 sm:text-sm ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
+              <p className={`col-span-2 text-lg font-semibold sm:col-span-1 sm:mr-2 sm:text-sm ${tx.type === 'income' ? 'text-emerald-600' : tx.type === 'transfer' ? 'text-sky-600' : 'text-rose-600'}`}>
                 {displayFinancialValue(
-                  `${tx.type === 'income' ? '+' : '-'}${formatMoney(tx.amount, { locale, currency: accountMap.get(tx.account_id)?.currency })}`,
+                  tx.type === 'transfer'
+                    ? `${formatMoney(tx.amount, { locale, currency: accountMap.get(tx.account_id)?.currency })} → ${formatMoney(tx.transfer_amount ?? tx.amount, { locale, currency: accountMap.get(tx.transfer_account_id ?? '')?.currency })}`
+                    : `${tx.type === 'income' ? '+' : '-'}${formatMoney(tx.amount, { locale, currency: accountMap.get(tx.account_id)?.currency })}`,
                   shouldMask,
                 )}
               </p>
@@ -754,8 +983,14 @@ export function TransactionsManager() {
 
                 <form className='grid gap-3 sm:grid-cols-2' onSubmit={onUpdateTransaction}>
                   <div>
-                    <label className={financeUi.label}>{t('transactions.category')}</label>
-                    <StyledSelect
+                    <label className={financeUi.label}>{t(editingTx.type === 'transfer' ? 'transactions.destinationAccount' : 'transactions.category')}</label>
+                    {editingTx.type === 'transfer' ? (
+                      <StyledSelect value={editingTransferAccountId} onChange={(event) => setEditingTransferAccountId(event.target.value)} required>
+                        {accounts.filter((account) => account.id !== editingTx.account_id).map((account) => (
+                          <option key={account.id} value={account.id}>{account.name} · {account.currency}</option>
+                        ))}
+                      </StyledSelect>
+                    ) : <StyledSelect
                       value={editingCategoryId}
                       onChange={(event) => setEditingCategoryId(event.target.value)}
                     >
@@ -766,8 +1001,16 @@ export function TransactionsManager() {
                             {category.name}
                           </option>
                         ))}
-                    </StyledSelect>
+                    </StyledSelect>}
                   </div>
+
+                  {editingTx.type === 'transfer' ? (
+                    <div>
+                      <label className={financeUi.label}>{t('transactions.destinationAmount')}</label>
+                      <input type='number' step='0.01' className={financeUi.input} value={editingTransferAmount}
+                        onChange={(event) => setEditingTransferAmount(event.target.value)} required />
+                    </div>
+                  ) : null}
 
                   <div>
                     <label className={financeUi.label}>{t('transactions.amount')}</label>

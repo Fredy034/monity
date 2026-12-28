@@ -15,7 +15,10 @@ type Budget = {
   category_id: string;
   period_month: string;
   limit_amount: number;
+  currency: string;
 };
+
+type Account = { id: string; currency: string; is_active: boolean };
 
 type Category = {
   id: string;
@@ -34,9 +37,11 @@ export function BudgetsManager() {
   const { addToast } = useToast();
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
   const [periodMonth, setPeriodMonth] = useState(currentMonthStart());
   const [categoryId, setCategoryId] = useState('');
   const [limitAmount, setLimitAmount] = useState('0');
+  const [currency, setCurrency] = useState('USD');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Budget | null>(null);
@@ -47,27 +52,37 @@ export function BudgetsManager() {
   const load = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [categoriesRes, budgetsRes] = await Promise.all([
+      const [categoriesRes, budgetsRes, accountsRes] = await Promise.all([
         fetch('/api/categories'),
         fetch(`/api/budgets?periodMonth=${periodMonth}`),
+        fetch('/api/accounts'),
       ]);
 
-      const [categoriesPayload, budgetsPayload] = await Promise.all([categoriesRes.json(), budgetsRes.json()]);
+      const [categoriesPayload, budgetsPayload, accountsPayload] = await Promise.all([
+        categoriesRes.json(),
+        budgetsRes.json(),
+        accountsRes.json(),
+      ]);
 
-      if (!categoriesRes.ok || !budgetsRes.ok) {
-        const message = categoriesPayload.message ?? budgetsPayload.message ?? t('budgets.loadFailed');
+      if (!categoriesRes.ok || !budgetsRes.ok || !accountsRes.ok) {
+        const message = categoriesPayload.message ?? budgetsPayload.message ?? accountsPayload.message ?? t('budgets.loadFailed');
         setError(message);
         addToast({ title: t('budgets.loadErrorTitle'), description: message, variant: 'error' });
         return;
       }
 
       const categoryData = categoriesPayload.data ?? [];
+      const accountData: Account[] = (accountsPayload.data ?? []).filter((item: Account) => item.is_active);
       setCategories(categoryData);
       setBudgets(budgetsPayload.data ?? []);
+      setAccounts(accountData);
+      if (accountData.length && !accountData.some((account) => account.currency === currency)) {
+        setCurrency(accountData[0].currency);
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [addToast, periodMonth, t]);
+  }, [addToast, currency, periodMonth, t]);
 
   useEffect(() => {
     void load();
@@ -87,7 +102,7 @@ export function BudgetsManager() {
     const response = await fetch('/api/budgets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ categoryId: selectedCategoryId, periodMonth, limitAmount: Number(limitAmount) }),
+      body: JSON.stringify({ categoryId: selectedCategoryId, periodMonth, limitAmount: Number(limitAmount), currency }),
     });
 
     const payload = await response.json();
@@ -164,6 +179,14 @@ export function BudgetsManager() {
             required
           />
         </div>
+        <div>
+          <label className={financeUi.label}>{t('budgets.currency')}</label>
+          <StyledSelect value={currency} onChange={(event) => setCurrency(event.target.value)} required>
+            {[...new Set(accounts.map((account) => account.currency))].sort().map((code) => (
+              <option key={code} value={code}>{code}</option>
+            ))}
+          </StyledSelect>
+        </div>
         <div className='flex items-end'>
           <button type='submit' className={`${financeUi.primaryButton} w-full`}>
             {t('budgets.save')}
@@ -195,7 +218,7 @@ export function BudgetsManager() {
               </div>
               <div className='flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start'>
                 <p className='font-semibold text-amber-600'>
-                  {displayFinancialValue(formatMoney(budget.limit_amount, { locale }), shouldMask)}
+                  {displayFinancialValue(formatMoney(budget.limit_amount, { locale, currency: budget.currency }), shouldMask)}
                 </p>
                 <button
                   type='button'

@@ -1,4 +1,5 @@
-import type { createServerInsForgeClient } from '@/lib/insforge/client';
+import { createAdminInsForgeClient, type createServerInsForgeClient } from '@/lib/insforge/client';
+import type { RecurringFrequency } from './validation';
 
 const DEFAULT_TIME_ZONE = 'UTC';
 const DEFAULT_CURRENCY = 'USD';
@@ -13,7 +14,7 @@ export type RecurringExpenseRow = {
   account_id: string;
   category_id: string;
   currency: string;
-  frequency: 'monthly';
+  frequency: RecurringFrequency;
   start_date: string;
   is_active: boolean;
   timezone: string;
@@ -110,17 +111,30 @@ export function addMonths(dateOnly: string, delta: number) {
 }
 
 export function nextMonthlyChargeDate(startDate: string, referenceDate: string) {
-  let candidate = `${referenceDate.slice(0, 7)}-${startDate.slice(8, 10)}`;
-  candidate = addMonths(candidate, 0);
+  return nextRecurringChargeDate(startDate, referenceDate, 'monthly');
+}
 
-  if (candidate < startDate) {
-    candidate = startDate;
+export function nextRecurringChargeDate(startDate: string, referenceDate: string, frequency: RecurringFrequency) {
+  if (frequency === 'weekly' || frequency === 'biweekly') {
+    const stepDays = frequency === 'weekly' ? 7 : 14;
+    let candidate = startDate;
+    while (candidate <= referenceDate) {
+      const date = new Date(`${candidate}T00:00:00.000Z`);
+      date.setUTCDate(date.getUTCDate() + stepDays);
+      candidate = date.toISOString().slice(0, 10);
+    }
+    return candidate;
   }
 
-  if (candidate <= referenceDate) {
-    candidate = addMonths(candidate, 1);
+  const monthStep = frequency === 'quarterly' ? 3 : frequency === 'yearly' ? 12 : 1;
+  const anchorDay = Number(startDate.slice(8, 10));
+  let candidate = startDate;
+  while (candidate <= referenceDate) {
+    const nextMonth = addMonths(`${candidate.slice(0, 7)}-01`, monthStep);
+    const year = Number(nextMonth.slice(0, 4));
+    const monthIndex = Number(nextMonth.slice(5, 7)) - 1;
+    candidate = `${nextMonth.slice(0, 7)}-${String(Math.min(anchorDay, daysInMonth(year, monthIndex))).padStart(2, '0')}`;
   }
-
   return candidate;
 }
 
@@ -163,7 +177,7 @@ async function fetchLatestRates(baseCurrency: string, quoteCurrencies: string[])
   };
 }
 
-export async function ensureExchangeRatesAvailable(client: ServerInsForgeClient, pairs: ExchangePair[]) {
+export async function ensureExchangeRatesAvailable(pairs: ExchangePair[]) {
   const grouped = new Map<string, Set<string>>();
 
   for (const pair of pairs) {
@@ -194,7 +208,7 @@ export async function ensureExchangeRatesAvailable(client: ServerInsForgeClient,
 
       if (rows.length === 0) continue;
 
-      const { error } = await client.database.from('exchange_rates').upsert(rows, {
+      const { error } = await createAdminInsForgeClient().database.from('exchange_rates').upsert(rows, {
         onConflict: 'base_currency,quote_currency,rate_date',
       });
 
@@ -249,7 +263,7 @@ async function syncRecurringExchangeRates(client: ServerInsForgeClient, options:
     });
   }
 
-  return ensureExchangeRatesAvailable(client, pairs);
+  return ensureExchangeRatesAvailable(pairs);
 }
 
 export async function applyRecurringForUser(

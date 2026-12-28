@@ -61,6 +61,7 @@ export async function GET(request: Request) {
   const selectedYear = parseYear(url.searchParams.get('year'), now.getUTCFullYear());
   const selectedMonth = parseMonth(url.searchParams.get('month'), now.getUTCMonth() + 1);
   const selectedAccountId = url.searchParams.get('accountId');
+  const requestedCurrency = url.searchParams.get('currency');
 
   const selectedMonthStart = monthStart(selectedYear, selectedMonth);
   const selectedMonthEnd = monthEnd(selectedMonthStart);
@@ -69,14 +70,14 @@ export async function GET(request: Request) {
 
   let recentQuery = client.database
     .from('transactions')
-    .select('id, account_id, category_id, type, amount, description, transaction_date, created_at')
+    .select('id, account_id, category_id, transfer_account_id, transfer_amount, transfer_source_currency, transfer_destination_currency, type, amount, description, transaction_date, created_at')
     .eq('user_id', session.user.id)
     .gte('transaction_date', dateOnly(selectedMonthStart))
     .lte('transaction_date', dateOnly(selectedMonthEnd))
     .order('transaction_date', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(10);
-  if (selectedAccountId) recentQuery = recentQuery.eq('account_id', selectedAccountId);
+  if (selectedAccountId) recentQuery = recentQuery.or(`account_id.eq.${selectedAccountId},transfer_account_id.eq.${selectedAccountId}`);
 
   const [accountsRes, categoriesRes, transactionsRes, recentRes, budgetsRes] = await Promise.all([
     client.database
@@ -90,12 +91,12 @@ export async function GET(request: Request) {
       .order('name', { ascending: true }),
     client.database
       .from('transactions')
-      .select('id, account_id, category_id, type, amount, transaction_date')
+      .select('id, account_id, category_id, transfer_account_id, transfer_amount, transfer_source_currency, transfer_destination_currency, type, amount, transaction_date')
       .eq('user_id', session.user.id),
     recentQuery,
     client.database
       .from('budgets')
-      .select('id, category_id, period_month, limit_amount')
+      .select('id, category_id, period_month, limit_amount, currency')
       .eq('user_id', session.user.id)
       .eq('period_month', dateOnly(selectedMonthStart)),
   ]);
@@ -111,14 +112,32 @@ export async function GET(request: Request) {
     return jsonError(400, 'INVALID_ACCOUNT_SCOPE', 'The selected account does not belong to you.');
   }
 
+  const accountCurrencyById = new Map((accountsRes.data ?? []).map((account) => [account.id, account.currency]));
+  const availableCurrencies = [...new Set((accountsRes.data ?? []).map((account) => account.currency))].sort();
+  const selectedCurrency = selectedAccountId
+    ? accountCurrencyById.get(selectedAccountId) ?? 'USD'
+    : requestedCurrency && requestedCurrency !== 'all'
+      ? requestedCurrency.toUpperCase()
+      : availableCurrencies[0] ?? 'USD';
+  if (requestedCurrency && requestedCurrency !== 'all' && !availableCurrencies.includes(requestedCurrency.toUpperCase())) {
+    return jsonError(400, 'INVALID_CURRENCY_SCOPE', 'The selected currency is not available.');
+  }
+
   const categories = categoriesRes.data ?? [];
   const txs = transactionsRes.data ?? [];
-  const filteredTransactions = selectedAccountId ? txs.filter((item) => item.account_id === selectedAccountId) : txs;
+  const accountScopeTransactions = selectedAccountId
+    ? txs.filter((item) => item.account_id === selectedAccountId || item.transfer_account_id === selectedAccountId)
+    : txs;
+  const filteredTransactions = accountScopeTransactions.filter(
+    (item) => item.type === 'transfer'
+      ? item.transfer_source_currency === selectedCurrency || item.transfer_destination_currency === selectedCurrency
+      : accountCurrencyById.get(item.account_id) === selectedCurrency,
+  );
   const analyticsTransactions = filteredTransactions.map((item) => ({
     categoryId: item.category_id,
     amount: Number(item.amount),
     transactionDate: item.transaction_date,
-    type: item.type as 'income' | 'expense',
+    type: item.type as 'income' | 'expense' | 'transfer',
   }));
   const analyticsCategories = categories.map((item) => ({ id: item.id, name: item.name, color: item.color }));
   const categorySpendingTrend = buildCategoryTrend({
@@ -163,29 +182,51 @@ export async function GET(request: Request) {
 
   for (const tx of txs) {
     const amount = Number(tx.amount);
-    const signed = signedAmount(tx.type as TransactionType, amount);
-    accountMovement.set(tx.account_id, (accountMovement.get(tx.account_id) ?? 0) + signed);
+    if (tx.type === 'transfer') {
+      accountMovement.set(tx.account_id, (accountMovement.get(tx.account_id) ?? 0) - amount);
+      if (tx.transfer_account_id) {
+        accountMovement.set(
+          tx.transfer_account_id,
+          (accountMovement.get(tx.transfer_account_id) ?? 0) + Number(tx.transfer_amount ?? 0),
+        );
+      }
+    } else {
+      const signed = signedAmount(tx.type as TransactionType, amount);
+      accountMovement.set(tx.account_id, (accountMovement.get(tx.account_id) ?? 0) + signed);
+    }
   }
 
   for (const tx of filteredTransactions) {
     const amount = Number(tx.amount);
-    const signed = signedAmount(tx.type as TransactionType, amount);
+    const signed = tx.type === 'transfer' ? 0 : signedAmount(tx.type as TransactionType, amount);
 
     const txDate = new Date(`${tx.transaction_date}T00:00:00.000Z`);
     if (Number.isNaN(txDate.getTime())) continue;
 
     if (txDate < selectedYearStart) {
-      openingMovementBeforeSelectedYear += signed;
+      if (tx.type === 'transfer') {
+        openingMovementBeforeSelectedYear +=
+          (!selectedAccountId || tx.account_id === selectedAccountId) && tx.transfer_source_currency === selectedCurrency
+            ? -amount
+            : 0;
+        openingMovementBeforeSelectedYear +=
+          tx.transfer_account_id && (!selectedAccountId || tx.transfer_account_id === selectedAccountId) &&
+          tx.transfer_destination_currency === selectedCurrency
+            ? Number(tx.transfer_amount ?? 0)
+            : 0;
+      } else {
+        openingMovementBeforeSelectedYear += signed;
+      }
     }
 
     if (txDate >= selectedMonthStart && txDate <= selectedMonthEnd) {
       if (tx.type === 'income') {
         monthIncome += amount;
-      } else {
+      } else if (tx.type === 'expense') {
         monthExpense += amount;
       }
 
-      if (tx.type === 'expense') {
+      if (tx.type === 'expense' && tx.category_id) {
         categorySpendingCurrentMonth.set(
           tx.category_id,
           (categorySpendingCurrentMonth.get(tx.category_id) ?? 0) + amount,
@@ -200,13 +241,26 @@ export async function GET(request: Request) {
     const monthIndex = txDate.getUTCMonth();
     if (tx.type === 'income') {
       monthlyFlow[monthIndex].income += amount;
-    } else {
+    } else if (tx.type === 'expense') {
       monthlyFlow[monthIndex].expense += amount;
-      categorySpendingYear.set(tx.category_id, (categorySpendingYear.get(tx.category_id) ?? 0) + amount);
+      if (tx.category_id) categorySpendingYear.set(tx.category_id, (categorySpendingYear.get(tx.category_id) ?? 0) + amount);
       expenseByAccount.set(tx.account_id, (expenseByAccount.get(tx.account_id) ?? 0) + amount);
     }
 
     monthlyFlow[monthIndex].net += signed;
+    if (tx.type === 'transfer') {
+      monthlyFlow[monthIndex].cumulative_balance +=
+        (!selectedAccountId || tx.account_id === selectedAccountId) && tx.transfer_source_currency === selectedCurrency
+          ? -amount
+          : 0;
+      monthlyFlow[monthIndex].cumulative_balance +=
+        tx.transfer_account_id && (!selectedAccountId || tx.transfer_account_id === selectedAccountId) &&
+        tx.transfer_destination_currency === selectedCurrency
+          ? Number(tx.transfer_amount ?? 0)
+          : 0;
+    } else {
+      monthlyFlow[monthIndex].cumulative_balance += signed;
+    }
   }
 
   const accountBalances = (accountsRes.data ?? []).map((acc) => {
@@ -220,11 +274,44 @@ export async function GET(request: Request) {
     };
   });
 
-  const totalBalance = accountBalances.reduce((sum, acc) => sum + acc.current_balance, 0);
+  const totalBalance = accountBalances
+    .filter((acc) => (!selectedAccountId || acc.id === selectedAccountId) && acc.currency === selectedCurrency)
+    .reduce((sum, acc) => sum + acc.current_balance, 0);
 
-  const selectedAccounts = selectedAccountId
-    ? accountBalances.filter((item) => item.id === selectedAccountId)
-    : accountBalances;
+  const selectedAccountIds = new Set(
+    accountBalances
+      .filter((account) => !selectedAccountId || account.id === selectedAccountId)
+      .map((account) => account.id),
+  );
+  const currencySummaryMap = new Map<string, { total_balance: number; month_income: number; month_expense: number }>();
+  for (const account of accountBalances) {
+    if (!selectedAccountIds.has(account.id)) continue;
+    const summary = currencySummaryMap.get(account.currency) ?? { total_balance: 0, month_income: 0, month_expense: 0 };
+    summary.total_balance += account.current_balance;
+    currencySummaryMap.set(account.currency, summary);
+  }
+  for (const tx of accountScopeTransactions) {
+    if (tx.type === 'transfer') continue;
+    const txDate = new Date(`${tx.transaction_date}T00:00:00.000Z`);
+    if (txDate < selectedMonthStart || txDate > selectedMonthEnd) continue;
+    const currency = accountCurrencyById.get(tx.account_id);
+    if (!currency) continue;
+    const summary = currencySummaryMap.get(currency) ?? { total_balance: 0, month_income: 0, month_expense: 0 };
+    if (tx.type === 'income') summary.month_income += Number(tx.amount);
+    else summary.month_expense += Number(tx.amount);
+    currencySummaryMap.set(currency, summary);
+  }
+  const currencySummaries = Array.from(currencySummaryMap.entries()).map(([currency, summary]) => ({
+    currency,
+    total_balance: Number(summary.total_balance.toFixed(2)),
+    month_income: Number(summary.month_income.toFixed(2)),
+    month_expense: Number(summary.month_expense.toFixed(2)),
+    month_net: Number((summary.month_income - summary.month_expense).toFixed(2)),
+  }));
+
+  const selectedAccounts = accountBalances.filter((item) =>
+    (!selectedAccountId || item.id === selectedAccountId) && item.currency === selectedCurrency,
+  );
 
   const selectedAccountsOpeningBalance = selectedAccounts.reduce((sum, item) => sum + item.initial_balance, 0);
   let runningBalance = selectedAccountsOpeningBalance + openingMovementBeforeSelectedYear;
@@ -234,6 +321,7 @@ export async function GET(request: Request) {
     month.income = Number(month.income.toFixed(2));
     month.expense = Number(month.expense.toFixed(2));
     month.net = Number(month.net.toFixed(2));
+    runningBalance += month.cumulative_balance;
     month.cumulative_balance = Number(runningBalance.toFixed(2));
   }
 
@@ -250,6 +338,7 @@ export async function GET(request: Request) {
     .sort((a, b) => b.spent - a.spent);
 
   const budgets = (budgetsRes.data ?? []).map((budget) => {
+    if (budget.currency !== selectedCurrency) return null;
     const spent = categorySpendingCurrentMonth.get(budget.category_id) ?? 0;
     const category = categories.find((item) => item.id === budget.category_id);
     const limit = Number(budget.limit_amount);
@@ -263,7 +352,7 @@ export async function GET(request: Request) {
       utilization_percent: Number(percent.toFixed(2)),
       is_exceeded: spent > limit,
     };
-  });
+  }).filter(Boolean);
 
   const totalYearExpense = Array.from(categorySpendingYear.values()).reduce((sum, value) => sum + value, 0);
 
@@ -304,6 +393,8 @@ export async function GET(request: Request) {
           month_expense: Number(monthExpense.toFixed(2)),
           month_net: Number((monthIncome - monthExpense).toFixed(2)),
         },
+        currency_summaries: currencySummaries,
+        selected_currency: selectedCurrency,
         accounts: accountBalances,
         recent_transactions: recentTransactions,
         spending_by_category: spendingByCategory,
@@ -313,6 +404,7 @@ export async function GET(request: Request) {
           selected_year: selectedYear,
           selected_month: selectedMonth,
           selected_account_id: selectedAccountId,
+          selected_currency: selectedCurrency,
           available_years: sortedYears,
           monthly_cash_flow: monthlyFlow,
           spending_by_category: chartSpendingByCategory,

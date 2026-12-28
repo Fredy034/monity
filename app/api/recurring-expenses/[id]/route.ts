@@ -63,7 +63,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const { data: existing, error: existingError } = await client.database
     .from('recurring_expenses')
-    .select('id, start_date, timezone, currency, account_id')
+    .select('id, start_date, timezone, currency, account_id, frequency, frequency_effective_from')
     .eq('id', id)
     .eq('user_id', session.user.id)
     .maybeSingle();
@@ -111,7 +111,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   if (targetAccountCurrency && targetAccountCurrency !== targetCurrency) {
-    const exchangeSync = await ensureExchangeRatesAvailable(client, [
+    const exchangeSync = await ensureExchangeRatesAvailable([
       { baseCurrency: targetCurrency, quoteCurrency: targetAccountCurrency },
     ]);
 
@@ -120,7 +120,25 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
   }
 
-  const { amount, amount_effective_from, ...updatableFields } = parsed.value;
+  const { amount, amount_effective_from } = parsed.value;
+  if (amount !== undefined && amount_effective_from && amount_effective_from < todayDateOnly(effectiveTimeZone)) {
+    return jsonError(400, 'INVALID_EFFECTIVE_DATE', 'Amount changes must be effective today or later.');
+  }
+  const updatableFields: Record<string, unknown> = { ...parsed.value };
+  delete updatableFields.amount;
+  delete updatableFields.amount_effective_from;
+  if (
+    (parsed.value.frequency && parsed.value.frequency !== existing.frequency) ||
+    (parsed.value.start_date && parsed.value.start_date !== existing.start_date)
+  ) {
+    if (parsed.value.start_date && parsed.value.start_date > todayDateOnly(effectiveTimeZone)) {
+      updatableFields.frequency_effective_from = parsed.value.start_date;
+    } else {
+      const effectiveDate = new Date(`${todayDateOnly(effectiveTimeZone)}T00:00:00.000Z`);
+      effectiveDate.setUTCDate(effectiveDate.getUTCDate() + 1);
+      updatableFields.frequency_effective_from = effectiveDate.toISOString().slice(0, 10);
+    }
+  }
 
   if (Object.keys(updatableFields).length > 0) {
     const { error: updateError } = await client.database
@@ -135,15 +153,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   if (amount !== undefined) {
-    const generation = await applyRecurringForUser(client, session.user.id);
-    if (generation.error) {
-      return jsonError(500, 'RECURRING_GENERATION_FAILED', generation.error.message);
-    }
-
-    if (amount_effective_from && amount_effective_from < todayDateOnly(effectiveTimeZone)) {
-      return jsonError(400, 'INVALID_EFFECTIVE_DATE', 'Amount changes must be effective today or later.');
-    }
-
     const { error: amountError } = await client.database.from('recurring_expense_amounts').upsert(
       [
         {
@@ -170,7 +179,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     client.database
       .from('recurring_expenses')
       .select(
-        'id, name, account_id, category_id, currency, frequency, start_date, is_active, timezone, created_at, updated_at',
+        'id, name, account_id, category_id, currency, frequency, frequency_effective_from, start_date, is_active, timezone, created_at, updated_at',
       )
       .eq('id', id)
       .eq('user_id', session.user.id)
@@ -194,12 +203,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     effective_from: entry.effective_from,
     created_at: entry.created_at,
   }));
+  const businessToday = todayDateOnly(recurringRes.data?.timezone ?? effectiveTimeZone);
+  const currentAmount = history.find((entry) => entry.effective_from <= businessToday) ?? history.at(0) ?? null;
 
   return withSessionCookies(
     NextResponse.json({
       data: {
         ...recurringRes.data,
-        current_amount: history[0]?.amount ?? null,
+        current_amount: currentAmount?.amount ?? null,
         amount_history: history,
       },
     }),

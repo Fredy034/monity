@@ -17,7 +17,7 @@ function resolveCronToken(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const requiredCronToken = process.env.RECURRING_CRON_TOKEN ?? null;
+  const requiredCronToken = process.env.CRON_SECRET ?? process.env.RECURRING_CRON_TOKEN ?? null;
   const providedToken = resolveCronToken(request);
 
   if (!requiredCronToken || !providedToken || providedToken !== requiredCronToken) {
@@ -47,3 +47,5 @@ export async function POST(request: Request) {
     },
   });
 }
+
+export const GET = POST;

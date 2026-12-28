@@ -14,7 +14,7 @@ export async function GET(request: Request) {
 
   let query = client.database
     .from('budgets')
-    .select('id, category_id, period_month, limit_amount, created_at, updated_at')
+    .select('id, category_id, period_month, limit_amount, currency, created_at, updated_at')
     .eq('user_id', session.user.id)
     .order('period_month', { ascending: false });
 
@@ -49,6 +49,15 @@ export async function POST(request: Request) {
   const parsed = parseBudgetPayload(payload);
   if (!parsed.ok) return jsonError(400, 'VALIDATION_ERROR', parsed.message);
 
+  const { data: accountCurrency } = await client.database
+    .from('accounts')
+    .select('id')
+    .eq('user_id', session.user.id)
+    .eq('currency', parsed.value.currency)
+    .limit(1)
+    .maybeSingle();
+  if (!accountCurrency) return jsonError(400, 'INVALID_CURRENCY', 'Budget currency must match one of your accounts.');
+
   const { data: category } = await client.database
     .from('categories')
     .select('id')
@@ -63,9 +72,9 @@ export async function POST(request: Request) {
   const { data, error } = await client.database
     .from('budgets')
     .upsert([{ user_id: session.user.id, ...parsed.value }], {
-      onConflict: 'user_id,category_id,period_month',
+      onConflict: 'user_id,category_id,period_month,currency',
     })
-    .select('id, category_id, period_month, limit_amount, created_at, updated_at')
+    .select('id, category_id, period_month, limit_amount, currency, created_at, updated_at')
     .single();
 
   if (error || !data) {

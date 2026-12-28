@@ -7,8 +7,10 @@ export interface TransactionExportOptions {
   transactions: Array<{
     id: string;
     account_id: string;
-    category_id: string;
-    type: 'income' | 'expense';
+    category_id: string | null;
+    transfer_account_id?: string | null;
+    transfer_amount?: number | null;
+    type: 'income' | 'expense' | 'transfer';
     amount: number;
     description: string | null;
     transaction_date: string;
@@ -23,6 +25,10 @@ export interface TransactionExportOptions {
 export function useTransactionExport() {
   const exportTransactionsToPDF = useCallback(async (options: TransactionExportOptions) => {
     const { transactions, accounts, categories, locale, formatMoney, t } = options;
+
+    const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[character] ?? character);
 
     // Create a temporary container for the table
     const container = document.createElement('div');
@@ -61,20 +67,20 @@ export function useTransactionExport() {
                       ${format(new Date(tx.transaction_date), 'MMM dd, yyyy', { locale: locale === 'es' ? dateFnsLocaleEs : undefined })}
                     </td>
                     <td style="padding: 8px; color: #0f172a;">
-                      ${accounts.get(tx.account_id)?.name || '-'}
+                      ${escapeHtml(accounts.get(tx.account_id)?.name || '-')}${tx.type === 'transfer' ? ` → ${escapeHtml(accounts.get(tx.transfer_account_id ?? '')?.name || '-')}` : ''}
                     </td>
                     <td style="padding: 8px; color: #0f172a;">
-                      ${categories.get(tx.category_id)?.name || '-'}
+                      ${escapeHtml(tx.type === 'transfer' ? t('transactions.transfer') : categories.get(tx.category_id ?? '')?.name || '-')}
                     </td>
                     <td style="padding: 8px; color: #0f172a;">
-                      ${tx.description || '-'}
+                      ${escapeHtml(tx.description || '-')}
                     </td>
-                    <td style="padding: 8px; text-align: right; color: ${tx.type === 'income' ? '#059669' : '#dc2626'}; font-weight: 500;">
-                      ${formatMoney(tx.amount, accounts.get(tx.account_id)?.currency || 'USD')}
+                    <td style="padding: 8px; text-align: right; color: ${tx.type === 'income' ? '#059669' : tx.type === 'transfer' ? '#0284c7' : '#dc2626'}; font-weight: 500;">
+                      ${tx.type === 'transfer' ? `${formatMoney(tx.amount, accounts.get(tx.account_id)?.currency || 'USD')} → ${formatMoney(tx.transfer_amount ?? tx.amount, accounts.get(tx.transfer_account_id ?? '')?.currency || 'USD')}` : formatMoney(tx.amount, accounts.get(tx.account_id)?.currency || 'USD')}
                     </td>
                     <td style="padding: 8px; text-align: center; color: #64748b;">
-                      <span style="display: inline-block; padding: 2px 6px; border-radius: 4px; background: ${tx.type === 'income' ? '#d1fae5' : '#fee2e2'}; color: ${tx.type === 'income' ? '#065f46' : '#991b1b'}; font-size: 10px; font-weight: 500;">
-                        ${tx.type === 'income' ? t('transactions.income') : t('transactions.expense')}
+                      <span style="display: inline-block; padding: 2px 6px; border-radius: 4px; background: ${tx.type === 'income' ? '#d1fae5' : tx.type === 'transfer' ? '#e0f2fe' : '#fee2e2'}; color: ${tx.type === 'income' ? '#065f46' : tx.type === 'transfer' ? '#075985' : '#991b1b'}; font-size: 10px; font-weight: 500;">
+                        ${escapeHtml(t(tx.type === 'income' ? 'transactions.income' : tx.type === 'transfer' ? 'transactions.transfer' : 'transactions.expense'))}
                       </span>
                     </td>
                   </tr>
@@ -84,9 +90,7 @@ export function useTransactionExport() {
               </tbody>
             </table>
             <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #64748b;">
-              <p style="margin: 0;">
-                <strong>${t('transactions.total')}:</strong> ${transactions.reduce((sum, tx) => sum + tx.amount, 0)} ${accounts.get(transactions[0]?.account_id)?.currency || 'USD'}
-              </p>
+              ${[...new Set(transactions.map((tx) => accounts.get(tx.account_id)?.currency || 'USD'))].map((currency) => `<p style="margin: 0 0 4px 0;"><strong>${escapeHtml(t('transactions.total'))} ${escapeHtml(currency)}:</strong> ${formatMoney(transactions.filter((tx) => (accounts.get(tx.account_id)?.currency || 'USD') === currency && tx.type !== 'transfer').reduce((sum, tx) => sum + (tx.type === 'income' ? tx.amount : -tx.amount), 0), currency)}</p>`).join('')}
             </div>
           </div>
         `;

@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 
 import { applyRecurringForUser } from '@/lib/finance/recurring';
+import { verifyTransactionReferences } from '@/lib/finance/transaction-references';
 import { parseTransactionPayload } from '@/lib/finance/validation';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
-import { createServerInsForgeClient } from '@/lib/insforge/client';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -43,29 +43,6 @@ function encodeCursor(cursor: TxCursor) {
   return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
 }
 
-async function verifyReferences(
-  client: ReturnType<typeof createServerInsForgeClient>,
-  userId: string,
-  accountId: string,
-  categoryId: string,
-) {
-  const [accountRes, categoryRes] = await Promise.all([
-    client.database.from('accounts').select('id').eq('id', accountId).eq('user_id', userId).maybeSingle(),
-    client.database
-      .from('categories')
-      .select('id, user_id')
-      .eq('id', categoryId)
-      .or(`user_id.eq.${userId},user_id.is.null`)
-      .maybeSingle(),
-  ]);
-
-  return {
-    accountExists: Boolean(accountRes.data),
-    categoryExists: Boolean(categoryRes.data),
-    error: accountRes.error ?? categoryRes.error,
-  };
-}
-
 export async function GET(request: Request) {
   const auth = await getApiSessionContext();
   if (!auth.ok) return auth.response;
@@ -93,13 +70,13 @@ export async function GET(request: Request) {
     return jsonError(400, 'INVALID_CURSOR', 'The provided cursor is not valid.');
   }
 
-  if (filterType && filterType !== 'income' && filterType !== 'expense') {
+  if (filterType && filterType !== 'income' && filterType !== 'expense' && filterType !== 'transfer') {
     return jsonError(400, 'INVALID_FILTER', 'The selected transaction type is not valid.');
   }
 
   let query = client.database
     .from('transactions')
-    .select('id, account_id, category_id, type, amount, description, transaction_date, created_at, updated_at')
+    .select('id, account_id, category_id, transfer_account_id, transfer_amount, exchange_rate, transfer_source_currency, transfer_destination_currency, type, amount, description, transaction_date, created_at, updated_at')
     .eq('user_id', session.user.id)
     .order('transaction_date', { ascending: false })
     .order('id', { ascending: false })
@@ -130,7 +107,12 @@ export async function GET(request: Request) {
   const rows = data ?? [];
   const hasMore = rows.length > pageSize;
   const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
-  const normalized = pageRows.map((item) => ({ ...item, amount: Number(item.amount) }));
+  const normalized = pageRows.map((item) => ({
+    ...item,
+    amount: Number(item.amount),
+    transfer_amount: item.transfer_amount === null ? null : Number(item.transfer_amount),
+    exchange_rate: item.exchange_rate === null ? null : Number(item.exchange_rate),
+  }));
   const lastItem = pageRows.at(-1);
   const nextCursor =
     hasMore && lastItem
@@ -169,7 +151,7 @@ export async function POST(request: Request) {
   const parsed = parseTransactionPayload(payload);
   if (!parsed.ok) return jsonError(400, 'VALIDATION_ERROR', parsed.message);
 
-  const refs = await verifyReferences(client, session.user.id, parsed.value.account_id, parsed.value.category_id);
+  const refs = await verifyTransactionReferences(client, session.user.id, parsed.value);
 
   if (refs.error) {
     return jsonError(500, 'REFERENCE_CHECK_FAILED', refs.error.message);
@@ -179,14 +161,33 @@ export async function POST(request: Request) {
     return jsonError(400, 'INVALID_ACCOUNT', 'The selected account does not belong to you.');
   }
 
-  if (!refs.categoryExists) {
+  if (!refs.transferAccountExists) {
+    return jsonError(400, 'INVALID_TRANSFER_ACCOUNT', 'The destination account does not belong to you.');
+  }
+
+  if (parsed.value.type !== 'transfer' && (!refs.categoryExists || !refs.categoryMatchesType)) {
     return jsonError(400, 'INVALID_CATEGORY', 'The selected category is not available.');
   }
 
+  if (parsed.value.type === 'transfer' && refs.sourceCurrency === refs.destinationCurrency &&
+      parsed.value.amount !== parsed.value.transfer_amount) {
+    return jsonError(400, 'TRANSFER_AMOUNT_MISMATCH', 'Same-currency transfers must use the same source and destination amount.');
+  }
+
+  const exchangeRate = parsed.value.type === 'transfer'
+    ? Number((parsed.value.transfer_amount! / parsed.value.amount).toFixed(8))
+    : null;
+
   const { data, error } = await client.database
     .from('transactions')
-    .insert([{ user_id: session.user.id, ...parsed.value }])
-    .select('id, account_id, category_id, type, amount, description, transaction_date, created_at, updated_at')
+    .insert([{
+      user_id: session.user.id,
+      ...parsed.value,
+      exchange_rate: exchangeRate,
+      transfer_source_currency: parsed.value.type === 'transfer' ? refs.sourceCurrency : null,
+      transfer_destination_currency: parsed.value.type === 'transfer' ? refs.destinationCurrency : null,
+    }])
+    .select('id, account_id, category_id, transfer_account_id, transfer_amount, exchange_rate, transfer_source_currency, transfer_destination_currency, type, amount, description, transaction_date, created_at, updated_at')
     .single();
 
   if (error || !data) {
@@ -194,7 +195,12 @@ export async function POST(request: Request) {
   }
 
   return withSessionCookies(
-    NextResponse.json({ data: { ...data, amount: Number(data.amount) } }, { status: 201 }),
+    NextResponse.json({ data: {
+      ...data,
+      amount: Number(data.amount),
+      transfer_amount: data.transfer_amount === null ? null : Number(data.transfer_amount),
+      exchange_rate: data.exchange_rate === null ? null : Number(data.exchange_rate),
+    } }, { status: 201 }),
     session,
   );
 }

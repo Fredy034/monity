@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { validateTransactionDelete } from '@/lib/finance/delete-validation';
 import { parseTransactionPayload } from '@/lib/finance/validation';
+import { verifyTransactionReferences } from '@/lib/finance/transaction-references';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
@@ -22,36 +23,45 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const parsed = parseTransactionPayload(payload);
   if (!parsed.ok) return jsonError(400, 'VALIDATION_ERROR', parsed.message);
 
-  const { data: account } = await client.database
-    .from('accounts')
-    .select('id')
-    .eq('id', parsed.value.account_id)
-    .eq('user_id', session.user.id)
-    .maybeSingle();
+  const refs = await verifyTransactionReferences(client, session.user.id, parsed.value);
+  if (refs.error) return jsonError(500, 'REFERENCE_CHECK_FAILED', refs.error.message);
+  if (!refs.accountExists) return jsonError(400, 'INVALID_ACCOUNT', 'The selected account does not belong to you.');
+  if (!refs.transferAccountExists) return jsonError(400, 'INVALID_TRANSFER_ACCOUNT', 'The destination account does not belong to you.');
+  if (parsed.value.type !== 'transfer' && (!refs.categoryExists || !refs.categoryMatchesType)) {
+    return jsonError(400, 'INVALID_CATEGORY', 'The selected category is not available.');
+  }
+  if (parsed.value.type === 'transfer' && refs.sourceCurrency === refs.destinationCurrency &&
+      parsed.value.amount !== parsed.value.transfer_amount) {
+    return jsonError(400, 'TRANSFER_AMOUNT_MISMATCH', 'Same-currency transfers must use the same source and destination amount.');
+  }
 
-  const { data: category } = await client.database
-    .from('categories')
-    .select('id')
-    .eq('id', parsed.value.category_id)
-    .or(`user_id.eq.${session.user.id},user_id.is.null`)
-    .maybeSingle();
-
-  if (!account) return jsonError(400, 'INVALID_ACCOUNT', 'The selected account does not belong to you.');
-  if (!category) return jsonError(400, 'INVALID_CATEGORY', 'The selected category is not available.');
+  const exchangeRate = parsed.value.type === 'transfer'
+    ? Number((parsed.value.transfer_amount! / parsed.value.amount).toFixed(8))
+    : null;
 
   const { data, error } = await client.database
     .from('transactions')
-    .update(parsed.value)
+    .update({
+      ...parsed.value,
+      exchange_rate: exchangeRate,
+      transfer_source_currency: parsed.value.type === 'transfer' ? refs.sourceCurrency : null,
+      transfer_destination_currency: parsed.value.type === 'transfer' ? refs.destinationCurrency : null,
+    })
     .eq('id', id)
     .eq('user_id', session.user.id)
-    .select('id, account_id, category_id, type, amount, description, transaction_date, created_at, updated_at')
+    .select('id, account_id, category_id, transfer_account_id, transfer_amount, exchange_rate, transfer_source_currency, transfer_destination_currency, type, amount, description, transaction_date, created_at, updated_at')
     .single();
 
   if (error || !data) {
     return jsonError(404, 'TRANSACTION_UPDATE_FAILED', error?.message ?? 'Could not update transaction.');
   }
 
-  return withSessionCookies(NextResponse.json({ data: { ...data, amount: Number(data.amount) } }), session);
+  return withSessionCookies(NextResponse.json({ data: {
+    ...data,
+    amount: Number(data.amount),
+    transfer_amount: data.transfer_amount === null ? null : Number(data.transfer_amount),
+    exchange_rate: data.exchange_rate === null ? null : Number(data.exchange_rate),
+  } }), session);
 }
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {

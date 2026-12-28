@@ -67,7 +67,7 @@ type RecurringExpense = {
   account_id: string;
   category_id: string;
   currency: string;
-  frequency: 'monthly';
+  frequency: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly';
   start_date: string;
   is_active: boolean;
   timezone: string;
@@ -104,6 +104,7 @@ export function RecurringExpensesManager() {
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [startDate, setStartDate] = useState(todayDateOnly());
+  const [frequency, setFrequency] = useState<RecurringExpense['frequency']>('monthly');
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -114,6 +115,7 @@ export function RecurringExpensesManager() {
   const [editAccountId, setEditAccountId] = useState('');
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editStartDate, setEditStartDate] = useState(todayDateOnly());
+  const [editFrequency, setEditFrequency] = useState<RecurringExpense['frequency']>('monthly');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<RecurringExpense | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -192,7 +194,7 @@ export function RecurringExpensesManager() {
         currency: recurringCurrency,
         accountId: selectedAccount,
         categoryId: selectedCategory,
-        frequency: 'monthly',
+        frequency,
         startDate,
         isActive: true,
         timeZone: timezone,
@@ -212,6 +214,7 @@ export function RecurringExpensesManager() {
     setCurrency('');
     setTimezone(getBrowserTimeZone());
     setStartDate(todayDateOnly());
+    setFrequency('monthly');
     addToast({ title: t('recurring.createSuccessTitle'), description: t('recurring.createSuccessText') });
     await load();
   }
@@ -226,6 +229,7 @@ export function RecurringExpensesManager() {
     setEditAccountId(item.account_id);
     setEditCategoryId(item.category_id);
     setEditStartDate(item.start_date);
+    setEditFrequency(item.frequency);
   }
 
   async function onToggleActive(item: RecurringExpense) {
@@ -260,6 +264,7 @@ export function RecurringExpensesManager() {
         accountId: editAccountId,
         categoryId: editCategoryId,
         startDate: editStartDate,
+        frequency: editFrequency,
         timeZone: editTimezone,
       };
 
@@ -397,6 +402,14 @@ export function RecurringExpensesManager() {
           />
         </div>
         <div>
+          <label className={financeUi.label}>{t('recurring.frequency')}</label>
+          <StyledSelect value={frequency} onChange={(event) => setFrequency(event.target.value as RecurringExpense['frequency'])}>
+            {(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] as const).map((value) => (
+              <option key={value} value={value}>{t(`recurring.frequency_${value}`)}</option>
+            ))}
+          </StyledSelect>
+        </div>
+        <div>
           <label className={financeUi.label}>{t('recurring.timeZone')}</label>
           <StyledSelect value={timezone} onChange={(event) => setTimezone(event.target.value)}>
             {[...new Set([timezone, ...COMMON_TIMEZONES])].map((tz) => (
@@ -446,6 +459,9 @@ export function RecurringExpensesManager() {
                   <p className='text-sm text-slate-600 dark:text-slate-400'>
                     {t('recurring.account')}: {account?.name ?? t('recurring.unknownAccount')} |{' '}
                     {t('recurring.category')}: {category?.name ?? t('recurring.unknownCategory')}
+                  </p>
+                  <p className='text-sm text-slate-600 dark:text-slate-400'>
+                    {t('recurring.frequency')}: {t(`recurring.frequency_${item.frequency}`)}
                   </p>
                   <p className='text-sm text-slate-600 dark:text-slate-400'>
                     {t('recurring.sourceCurrency')}: {sourceCurrency} | {t('recurring.executionCurrency')}:{' '}
@@ -561,6 +577,14 @@ export function RecurringExpensesManager() {
                       value={editStartDate}
                       onChange={(event) => setEditStartDate(event.target.value)}
                     />
+                  </div>
+                  <div>
+                    <label className={financeUi.label}>{t('recurring.frequency')}</label>
+                    <StyledSelect value={editFrequency} onChange={(event) => setEditFrequency(event.target.value as RecurringExpense['frequency'])}>
+                      {(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] as const).map((value) => (
+                        <option key={value} value={value}>{t(`recurring.frequency_${value}`)}</option>
+                      ))}
+                    </StyledSelect>
                   </div>
                   <div>
                     <label className={financeUi.label}>{t('recurring.timeZone')}</label>

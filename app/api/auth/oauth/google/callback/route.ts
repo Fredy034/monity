@@ -8,7 +8,7 @@ import { isUserProfileActive } from '@/lib/insforge/session-policy';
 
 export async function GET(request: NextRequest) {
   const appUrl = getAppUrl();
-  const code = request.nextUrl.searchParams.get('insforge_code');
+  const code = request.nextUrl.searchParams.get('code');
   const oauthError = request.nextUrl.searchParams.get('error');
   const cookieStore = await cookies();
   const codeVerifier = cookieStore.get(AUTH_OAUTH_VERIFIER_COOKIE)?.value;

@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     otp,
   });
 
-  if (error || !data) {
+  if (error || !data?.accessToken) {
     return jsonError(
       error?.statusCode ?? 400,
       error?.error ?? 'VERIFICATION_FAILED',

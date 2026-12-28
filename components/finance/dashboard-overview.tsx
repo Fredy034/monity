@@ -22,6 +22,14 @@ import { useDashboardExport } from '@/lib/finance/use-dashboard-export';
 import { useI18n } from '@/lib/i18n/client';
 
 type DashboardPayload = {
+  selected_currency: string;
+  currency_summaries: Array<{
+    currency: string;
+    total_balance: number;
+    month_income: number;
+    month_expense: number;
+    month_net: number;
+  }>;
   totals: {
     total_balance: number;
     month_income: number;
@@ -32,8 +40,10 @@ type DashboardPayload = {
   recent_transactions: Array<{
     id: string;
     account_id: string;
-    category_id: string;
-    type: 'income' | 'expense';
+    category_id: string | null;
+    transfer_account_id?: string | null;
+    transfer_amount?: number | null;
+    type: 'income' | 'expense' | 'transfer';
     amount: number;
     description: string | null;
     transaction_date: string;
@@ -53,6 +63,7 @@ type DashboardPayload = {
     spent: number;
     utilization_percent: number;
     is_exceeded: boolean;
+    currency: string;
   }>;
   comparisons: DashboardComparisons;
 };
@@ -89,6 +100,7 @@ export function DashboardOverview() {
   const selectedYear = selectedPeriod.year;
   const selectedMonth = selectedPeriod.month;
   const [selectedAccountScope, setSelectedAccountScope] = useState<string>('all');
+  const [selectedCurrency, setSelectedCurrency] = useState('');
 
   const [txType, setTxType] = useState<'income' | 'expense'>('expense');
   const [quickAddAccountId, setQuickAddAccountId] = useState('');
@@ -101,7 +113,7 @@ export function DashboardOverview() {
   const [hasLoadedQuickAddPreference, setHasLoadedQuickAddPreference] = useState(false);
 
   const filteredCategories = useMemo(() => categories.filter((item) => item.type === txType), [categories, txType]);
-  const defaultCurrency = data?.accounts[0]?.currency ?? 'USD';
+  const defaultCurrency = data?.selected_currency ?? data?.accounts[0]?.currency ?? 'USD';
   const deterministicInsights = useMemo(() => {
     if (!data) return [];
     const money = (value: number) =>
@@ -173,6 +185,7 @@ export function DashboardOverview() {
   const fetchDashboard = useCallback(async () => {
     const requestId = ++dashboardRequestIdRef.current;
     const query = new URLSearchParams({ year: String(selectedYear), month: String(selectedMonth) });
+    if (selectedCurrency) query.set('currency', selectedCurrency);
     if (selectedAccountScope !== 'all') {
       query.set('accountId', selectedAccountScope);
     }
@@ -190,6 +203,9 @@ export function DashboardOverview() {
 
       setError(null);
       setData(payload.data);
+      if (payload.data?.selected_currency && payload.data.selected_currency !== selectedCurrency) {
+        setSelectedCurrency(payload.data.selected_currency);
+      }
 
       const nextYear = Number(payload.data?.charts?.selected_year ?? selectedYear);
       if (Number.isFinite(nextYear) && nextYear !== selectedYear) {
@@ -211,7 +227,7 @@ export function DashboardOverview() {
       setError(message);
       addToast({ title: t('dashboard.loadErrorTitle'), description: message, variant: 'error' });
     }
-  }, [addToast, selectedAccountScope, selectedMonth, selectedYear, t]);
+  }, [addToast, selectedAccountScope, selectedCurrency, selectedMonth, selectedYear, t]);
 
   useEffect(() => {
     setSelectedPeriod(
@@ -368,6 +384,7 @@ export function DashboardOverview() {
         body: JSON.stringify({
           year: selectedYear,
           month: selectedMonth,
+          currency: defaultCurrency,
           ...(selectedAccountScope !== 'all' ? { accountId: selectedAccountScope } : {}),
         }),
       });
@@ -496,35 +513,18 @@ export function DashboardOverview() {
           ) : null}
         </section>
 
-        <section className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
-          <StatCard
-            label={t('dashboard.totalBalance')}
-            value={data.totals.total_balance}
-            currency={defaultCurrency}
-            locale={locale}
-            highlight='text-emerald-600'
-          />
-          <StatCard
-            label={t('dashboard.incomeMonth')}
-            value={data.totals.month_income}
-            currency={defaultCurrency}
-            locale={locale}
-            highlight='text-cyan-600'
-          />
-          <StatCard
-            label={t('dashboard.expenseMonth')}
-            value={data.totals.month_expense}
-            currency={defaultCurrency}
-            locale={locale}
-            highlight='text-rose-600'
-          />
-          <StatCard
-            label={t('dashboard.netMonth')}
-            value={data.totals.month_net}
-            currency={defaultCurrency}
-            locale={locale}
-            highlight={data.totals.month_net >= 0 ? 'text-emerald-600' : 'text-rose-600'}
-          />
+        <section className='grid gap-4'>
+          {data.currency_summaries.map((summary) => (
+            <article key={summary.currency} className={`${financeUi.formCard} space-y-3`}>
+              <h2 className={financeUi.sectionTitle}>{summary.currency}</h2>
+              <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-4'>
+                <StatCard label={t('dashboard.totalBalance')} value={summary.total_balance} currency={summary.currency} locale={locale} highlight='text-emerald-600' />
+                <StatCard label={t('dashboard.incomeMonth')} value={summary.month_income} currency={summary.currency} locale={locale} highlight='text-cyan-600' />
+                <StatCard label={t('dashboard.expenseMonth')} value={summary.month_expense} currency={summary.currency} locale={locale} highlight='text-rose-600' />
+                <StatCard label={t('dashboard.netMonth')} value={summary.month_net} currency={summary.currency} locale={locale} highlight={summary.month_net >= 0 ? 'text-emerald-600' : 'text-rose-600'} />
+              </div>
+            </article>
+          ))}
         </section>
 
         <section className={financeUi.formCard}>
@@ -549,6 +549,18 @@ export function DashboardOverview() {
                   <option key={account.id} value={account.id}>
                     {account.name}
                   </option>
+                ))}
+              </StyledSelect>
+            </div>
+            <div className='min-w-40 flex-1'>
+              <label className={financeUi.label}>{t('dashboard.currencyScope')}</label>
+              <StyledSelect
+                value={defaultCurrency}
+                onChange={(event) => setSelectedCurrency(event.target.value)}
+                disabled={selectedAccountScope !== 'all'}
+              >
+                {[...new Set(data.accounts.map((account) => account.currency))].sort().map((currency) => (
+                  <option key={currency} value={currency}>{currency}</option>
                 ))}
               </StyledSelect>
             </div>
@@ -649,8 +661,8 @@ export function DashboardOverview() {
                       <span
                         className={`max-w-full text-right break-all ${item.is_exceeded ? 'text-rose-600' : 'text-emerald-600'}`}
                       >
-                        {displayFinancialValue(formatMoney(item.spent, { locale, currency: defaultCurrency }), shouldMask)} /{' '}
-                        {displayFinancialValue(formatMoney(item.limit_amount, { locale, currency: defaultCurrency }), shouldMask)}
+                        {displayFinancialValue(formatMoney(item.spent, { locale, currency: item.currency }), shouldMask)} /{' '}
+                        {displayFinancialValue(formatMoney(item.limit_amount, { locale, currency: item.currency }), shouldMask)}
                       </span>
                     </div>
                     <div className='mt-2 h-2 rounded-full bg-slate-200 dark:bg-slate-700'>
@@ -684,17 +696,23 @@ export function DashboardOverview() {
                     </p>
                     <div className='mt-1 flex flex-wrap items-center gap-2'>
                       <p className='text-xs text-slate-500 dark:text-slate-400'>{item.transaction_date}</p>
-                      <CategoryBadge
-                        category={categories.find((category) => category.id === item.category_id)}
-                        fallbackLabel={t('transactions.unknownCategory')}
-                      />
+                      {item.type === 'transfer' ? (
+                        <span className='rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'>
+                          {t('transactions.transfer')}
+                        </span>
+                      ) : (
+                        <CategoryBadge
+                          category={categories.find((category) => category.id === item.category_id)}
+                          fallbackLabel={t('transactions.unknownCategory')}
+                        />
+                      )}
                     </div>
                   </div>
                   <span
-                    className={`max-w-full break-all font-semibold min-[420px]:text-right ${item.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}
+                    className={`max-w-full break-all font-semibold min-[420px]:text-right ${item.type === 'income' ? 'text-emerald-600' : item.type === 'transfer' ? 'text-sky-600' : 'text-rose-600'}`}
                   >
                     {displayFinancialValue(
-                      `${item.type === 'income' ? '+' : '-'}${formatMoney(item.amount, {
+                      `${item.type === 'income' ? '+' : item.type === 'transfer' ? '↔ ' : '-'}${formatMoney(item.amount, {
                         locale,
                         currency:
                           data.accounts.find((account) => account.id === item.account_id)?.currency ?? defaultCurrency,

@@ -52,6 +52,7 @@ export type DashboardChartsPayload = {
   selected_year: number;
   selected_month: number;
   selected_account_id: string | null;
+  selected_currency: string;
   available_years: number[];
   monthly_cash_flow: DashboardMonthlyFlowPoint[];
   spending_by_category: DashboardCategorySpendPoint[];

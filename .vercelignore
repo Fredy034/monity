@@ -1,0 +1,8 @@
+.env*
+.insforge
+.aws
+.codex
+.agents
+*.sql.gz
+*.backup
+*.dump

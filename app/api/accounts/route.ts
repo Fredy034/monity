@@ -22,7 +22,10 @@ export async function GET() {
       .select('id, name, type, initial_balance, currency, is_active, created_at, updated_at')
       .eq('user_id', session.user.id)
       .order('created_at', { ascending: false }),
-    client.database.from('transactions').select('account_id, amount, type').eq('user_id', session.user.id),
+    client.database
+      .from('transactions')
+      .select('account_id, transfer_account_id, transfer_amount, amount, type')
+      .eq('user_id', session.user.id),
   ]);
 
   if (accountsResult.error) {
@@ -36,8 +39,15 @@ export async function GET() {
   const movementMap = new Map<string, number>();
 
   for (const tx of transactionsResult.data ?? []) {
-    const value = signedAmount(tx.type as TransactionType, Number(tx.amount));
-    movementMap.set(tx.account_id, (movementMap.get(tx.account_id) ?? 0) + value);
+    if (tx.type === 'transfer') {
+      movementMap.set(tx.account_id, (movementMap.get(tx.account_id) ?? 0) - Number(tx.amount));
+      if (tx.transfer_account_id) {
+        movementMap.set(tx.transfer_account_id, (movementMap.get(tx.transfer_account_id) ?? 0) + Number(tx.transfer_amount ?? 0));
+      }
+    } else {
+      const value = signedAmount(tx.type as TransactionType, Number(tx.amount));
+      movementMap.set(tx.account_id, (movementMap.get(tx.account_id) ?? 0) + value);
+    }
   }
 
   const data = (accountsResult.data ?? []).map((account) => {

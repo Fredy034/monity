@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/internal/recurring-expenses/run",
+      "schedule": "0 6 * * *"
+    }
+  ]
+}

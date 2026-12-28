@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 
 import { SidebarAccountSection } from '@/components/finance/sidebar-account-section';
+import { FinanceReminders } from '@/components/finance/finance-reminders';
 import { financeUi } from '@/components/finance/ui';
 import { LanguageSwitcher } from '@/components/i18n/language-switcher';
 import { ThemeToggle } from '@/components/i18n/theme-toggle';
@@ -126,6 +127,8 @@ export function FinanceShell({
               {actions ? <div>{actions}</div> : null}
             </div>
           </header>
+
+          <FinanceReminders />
 
           {children}
         </section>

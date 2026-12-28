@@ -1,4 +1,4 @@
-import type { UserSchema } from '@insforge/sdk';
+import type { UserSchema } from './client';
 
 import { createServerInsForgeClient } from './client';
 import { isUserProfileActive, synchronizeUserProfile } from './session-policy';
@@ -19,7 +19,8 @@ export type UserProfileRow = {
   updated_at: string;
 };
 
-export type AuthUser = UserSchema & {
+export type AuthUser = Omit<UserSchema, "profile"> & {
+  profile: { name?: string; avatar_url?: string } | null;
   accountStatus: AccountStatus;
   lastLoginAt: string | null;
   displayName: string | null;

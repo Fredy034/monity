@@ -2,7 +2,7 @@
 REVOKE EXECUTE ON FUNCTION public.apply_due_recurring_expenses_for_all(TIMESTAMPTZ)
 FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.apply_due_recurring_expenses_for_all(TIMESTAMPTZ)
-TO project_admin;
+TO service_role;
 
 ALTER FUNCTION public.apply_due_recurring_expenses(UUID, TIMESTAMPTZ)
   SET search_path = pg_catalog, public, pg_temp;
@@ -168,3 +168,6 @@ REVOKE EXECUTE ON FUNCTION public.consume_ai_insight_quota(UUID)
 FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.consume_ai_insight_quota(UUID)
 TO authenticated;
+
+ALTER TABLE public.exchange_rates ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.exchange_rates FROM anon, authenticated;

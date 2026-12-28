@@ -1,10 +1,10 @@
 import { shiftFinancePeriod, type FinancePeriod } from './period.ts';
 
 export type DashboardAnalyticsTransaction = {
-  categoryId: string;
+  categoryId: string | null;
   amount: number;
   transactionDate: string;
-  type: 'income' | 'expense';
+  type: 'income' | 'expense' | 'transfer';
 };
 
 export type DashboardAnalyticsCategory = {
@@ -64,6 +64,7 @@ export function buildCategoryTrend({
     if (transaction.type !== 'expense') continue;
     const index = monthIndexes.get(transactionMonthKey(transaction.transactionDate));
     if (index === undefined) continue;
+    if (!transaction.categoryId) continue;
     const values = valuesByCategory.get(transaction.categoryId) ?? Array.from({ length: 6 }, () => 0);
     values[index] += Number(transaction.amount);
     valuesByCategory.set(transaction.categoryId, values);
@@ -105,23 +106,28 @@ export function buildDashboardComparisons({
   let recentExpenseTotal = 0;
 
   for (const transaction of transactions) {
+    if (transaction.type === 'transfer') continue;
     const key = transactionMonthKey(transaction.transactionDate);
     const amount = Number(transaction.amount);
     if (key === previousMonth) {
       if (transaction.type === 'income') previousMonthIncome += amount;
       if (transaction.type === 'expense') {
         previousMonthExpense += amount;
-        categoryPreviousMonth[transaction.categoryId] = (categoryPreviousMonth[transaction.categoryId] ?? 0) + amount;
+        if (transaction.categoryId) {
+          categoryPreviousMonth[transaction.categoryId] = (categoryPreviousMonth[transaction.categoryId] ?? 0) + amount;
+        }
       }
     }
     if (transaction.type === 'expense' && recentMonthSet.has(key)) {
       recentExpenseTotal += amount;
-      categoryRecentTotals[transaction.categoryId] = (categoryRecentTotals[transaction.categoryId] ?? 0) + amount;
+      if (transaction.categoryId) {
+        categoryRecentTotals[transaction.categoryId] = (categoryRecentTotals[transaction.categoryId] ?? 0) + amount;
+      }
     }
   }
 
   const categoryIds = new Set([
-    ...transactions.filter((item) => item.type === 'expense').map((item) => item.categoryId),
+    ...transactions.filter((item) => item.type === 'expense' && item.categoryId).map((item) => item.categoryId as string),
     ...Object.keys(categoryPreviousMonth),
   ]);
   const categoryRecentAverage: Record<string, number> = {};

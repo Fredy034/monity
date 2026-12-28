@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     password,
   });
 
-  if (error || !data) {
+  if (error || !data?.accessToken) {
     const message = error?.message ?? 'Invalid email or password.';
     return jsonError(error?.statusCode ?? 401, error?.error ?? 'INVALID_CREDENTIALS', message);
   }

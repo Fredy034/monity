@@ -12,7 +12,7 @@ import { financePeriodDateRange, normalizeFinancePeriod, shiftFinancePeriod } fr
 import { jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
-type InsightRequest = { year?: unknown; month?: unknown; accountId?: unknown };
+type InsightRequest = { year?: unknown; month?: unknown; accountId?: unknown; currency?: unknown };
 
 export async function POST(request: Request) {
   const auth = await getApiSessionContext();
@@ -34,6 +34,10 @@ export async function POST(request: Request) {
   if (body.accountId !== undefined && !accountId) {
     return jsonError(400, 'INVALID_ACCOUNT_SCOPE', 'The selected account is not valid.');
   }
+  const currency = typeof body.currency === 'string' ? body.currency.trim().toUpperCase() : '';
+  if (!/^[A-Z]{3}$/.test(currency)) {
+    return jsonError(400, 'INVALID_CURRENCY_SCOPE', 'Select a valid currency for the analysis.');
+  }
 
   const { client, session } = auth.ctx;
   const currentRange = financePeriodDateRange(period);
@@ -49,25 +53,32 @@ export async function POST(request: Request) {
       .lte('transaction_date', currentRange.toDate),
     client.database
       .from('budgets')
-      .select('category_id, limit_amount')
+      .select('category_id, limit_amount, currency')
       .eq('user_id', session.user.id)
-      .eq('period_month', currentRange.fromDate),
+      .eq('period_month', currentRange.fromDate)
+      .eq('currency', currency),
   ]);
   const firstError = accountsRes.error ?? transactionsRes.error ?? budgetsRes.error;
   if (firstError) return jsonError(500, 'INSIGHT_AGGREGATION_FAILED', 'Could not prepare financial aggregates.');
 
   const accounts = accountsRes.data ?? [];
-  if (accountId && !accounts.some((account) => account.id === accountId)) {
+  if (accountId && !accounts.some((account) => account.id === accountId && account.currency === currency)) {
     return jsonError(400, 'INVALID_ACCOUNT_SCOPE', 'The selected account does not belong to you.');
+  }
+  if (!accountId && !accounts.some((account) => account.currency === currency)) {
+    return jsonError(400, 'INVALID_CURRENCY_SCOPE', 'The selected currency is not available.');
   }
 
   const transactions = (transactionsRes.data ?? [])
-    .filter((transaction) => !accountId || transaction.account_id === accountId)
+    .filter((transaction) =>
+      (!accountId || transaction.account_id === accountId) &&
+      accounts.find((account) => account.id === transaction.account_id)?.currency === currency,
+    )
     .map((transaction) => ({
       categoryId: transaction.category_id,
       amount: Number(transaction.amount),
       transactionDate: transaction.transaction_date,
-      type: transaction.type as 'income' | 'expense',
+      type: transaction.type as 'income' | 'expense' | 'transfer',
     }));
   const currentTransactions = transactions.filter((transaction) =>
     transaction.transactionDate.startsWith(`${period.year}-${String(period.month).padStart(2, '0')}`),
@@ -102,9 +113,7 @@ export async function POST(request: Request) {
   });
   const payload = buildAiInsightPayload({
     period,
-    currency: accountId
-      ? (accounts.find((account) => account.id === accountId)?.currency ?? 'USD')
-      : (accounts[0]?.currency ?? 'USD'),
+    currency,
     totals: { income, expense, net: income - expense },
     categories,
     budgets,

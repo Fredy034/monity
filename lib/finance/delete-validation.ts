@@ -64,23 +64,25 @@ export async function validateAccountDelete(
     return fail(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
   }
 
-  const [transactionDeps, recurringDeps] = await Promise.all([
+  const [transactionDeps, transferDeps, recurringDeps] = await Promise.all([
     countRows(client, 'transactions', userId, 'account_id', id),
+    countRows(client, 'transactions', userId, 'transfer_account_id', id),
     countRows(client, 'recurring_expenses', userId, 'account_id', id),
   ]);
 
-  if (transactionDeps.error || recurringDeps.error) {
+  if (transactionDeps.error || transferDeps.error || recurringDeps.error) {
     return fail(
       500,
       'ACCOUNT_DEPENDENCY_CHECK_FAILED',
-      transactionDeps.error ?? recurringDeps.error ?? 'Could not validate account dependencies.',
+      transactionDeps.error ?? transferDeps.error ?? recurringDeps.error ?? 'Could not validate account dependencies.',
     );
   }
 
   const txCount = transactionDeps.count ?? 0;
+  const transferCount = transferDeps.count ?? 0;
   const recurringCount = recurringDeps.count ?? 0;
 
-  if (txCount > 0 || recurringCount > 0) {
+  if (txCount > 0 || transferCount > 0 || recurringCount > 0) {
     return fail(
       409,
       'ACCOUNT_DELETE_BLOCKED',

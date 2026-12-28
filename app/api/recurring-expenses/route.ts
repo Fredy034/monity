@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import {
   applyRecurringForUser,
   ensureExchangeRatesAvailable,
-  nextMonthlyChargeDate,
+  nextRecurringChargeDate,
   todayDateOnly,
 } from '@/lib/finance/recurring';
 import { parseRecurringExpensePayload } from '@/lib/finance/validation';
@@ -65,7 +65,7 @@ export async function GET() {
     client.database
       .from('recurring_expenses')
       .select(
-        'id, name, account_id, category_id, currency, frequency, start_date, is_active, timezone, created_at, updated_at',
+        'id, name, account_id, category_id, currency, frequency, frequency_effective_from, start_date, is_active, timezone, created_at, updated_at',
       )
       .eq('user_id', session.user.id)
       .order('created_at', { ascending: false }),
@@ -110,12 +110,17 @@ export async function GET() {
     const currentAmountRow = history.find((entry) => entry.effective_from <= businessToday) ?? history.at(0) ?? null;
 
     const lastOccurrence = lastOccurrenceByRecurring.get(item.id) ?? null;
-    const referenceDate = lastOccurrence?.scheduled_date ?? businessToday;
+    const previousDay = new Date(`${businessToday}T00:00:00.000Z`);
+    previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+    const yesterday = previousDay.toISOString().slice(0, 10);
+    const effectivePreviousDay = new Date(`${item.frequency_effective_from}T00:00:00.000Z`);
+    effectivePreviousDay.setUTCDate(effectivePreviousDay.getUTCDate() - 1);
+    const referenceDate = [lastOccurrence?.scheduled_date ?? yesterday, yesterday, effectivePreviousDay.toISOString().slice(0, 10)].sort().at(-1) ?? yesterday;
 
     return {
       ...item,
       current_amount: currentAmountRow ? Number(currentAmountRow.amount) : null,
-      next_charge_date: item.is_active ? nextMonthlyChargeDate(item.start_date, referenceDate) : null,
+      next_charge_date: item.is_active ? nextRecurringChargeDate(item.start_date, referenceDate, item.frequency) : null,
       last_generated_date: lastOccurrence?.scheduled_date ?? null,
       amount_history: history.map((entry) => ({
         amount: Number(entry.amount),
@@ -158,7 +163,7 @@ export async function POST(request: Request) {
   }
 
   if (refs.accountCurrency && refs.accountCurrency !== parsed.value.currency) {
-    const exchangeSync = await ensureExchangeRatesAvailable(client, [
+    const exchangeSync = await ensureExchangeRatesAvailable([
       { baseCurrency: parsed.value.currency, quoteCurrency: refs.accountCurrency },
     ]);
 
@@ -173,7 +178,7 @@ export async function POST(request: Request) {
     .from('recurring_expenses')
     .insert([{ user_id: session.user.id, ...basePayload }])
     .select(
-      'id, name, account_id, category_id, currency, frequency, start_date, is_active, timezone, created_at, updated_at',
+      'id, name, account_id, category_id, currency, frequency, frequency_effective_from, start_date, is_active, timezone, created_at, updated_at',
     )
     .single();
 

@@ -1,15 +1,17 @@
 # Monity
 
-Monity is a secure personal finance tracker built with Next.js and InsForge.
+Monity is a secure personal finance tracker built with Next.js and Supabase.
 
 ## Main Features
 
 - **Accounts & Balances**: Track multiple accounts (bank, cash, cards) with real-time balances and account management.
-- **Transactions**: Add, edit, and filter income or expenses. Advanced search, full-screen editing, and category assignment.
-- **Budgets**: Set monthly budgets per category, track utilization, and get alerts when limits are exceeded.
-- **Recurring Expenses**: Automate regular expenses with flexible scheduling and automatic transaction generation.
+- **Transactions**: Add, edit, and filter income, expenses, and account transfers. Import and export with the fixed CSV template described below.
+- **Budgets**: Set monthly category limits in a selected account currency and track matching-currency utilization.
+- **Recurring Expenses**: Automate weekly, biweekly, monthly, quarterly, or yearly expenses.
 - **Categories**: Organize your finances with system and custom categories, color coding, and easy editing.
 - **Dashboard & Insights**: Visualize balances, income, expenses, and trends with interactive charts and analytics.
+- **Currency-safe summaries**: View totals grouped by currency. Charts and insights use one selected currency; Monity does not convert dashboard totals.
+- **In-app reminders**: Configure upcoming recurring charge reminders and budget thresholds inside Monity.
 - **Period Navigation**: Move month by month across years on Dashboard and Transactions, with URL-persisted selections.
 - **Privacy-first Guidance**: Get deterministic spending recommendations and optionally request deeper AI analysis using anonymized aggregates only.
 - **Authentication & Security**: Secure login, email verification, Google OAuth, and privacy-first data protection.
@@ -27,7 +29,7 @@ Monity is a secure personal finance tracker built with Next.js and InsForge.
 - React 19
 - TypeScript (strict mode)
 - Tailwind CSS 4
-- InsForge SDK (`@insforge/sdk`)
+- Supabase SDK (`@supabase/supabase-js`)
 
 ## Latest Improvements (April 2026)
 
@@ -45,6 +47,28 @@ Monity is a secure personal finance tracker built with Next.js and InsForge.
 - Recurring expenses now support flexible scheduling and automatic transaction generation.
 - Dashboard analytics and charts improved for better insights.
 - Enhanced security and privacy-first data handling.
+
+## Finance data workflows
+
+### Currency and transfers
+
+Dashboard balances and totals are grouped by each account's native currency. Budgets are also currency-specific. A transfer is one transaction linked to two of the signed-in user's accounts; it reduces the source balance and increases the destination balance. Cross-currency transfers store both amounts and the rate snapshot, and transfers are excluded from income, expense, budget, and cash-flow totals.
+
+### Transaction CSV format
+
+Download the CSV template from **Transactions → CSV import and export**. Keep the exact header and order:
+
+```csv
+date,type,account,category,amount,description,destination_account,destination_amount
+```
+
+Use `YYYY-MM-DD` dates, `income`, `expense`, or `transfer` types, and positive decimal amounts with a period. Account and category names resolve case-insensitively and must be unambiguous for the signed-in user. For income and expense rows, leave destination columns blank. For transfer rows, leave category blank and provide the destination account and received amount. The import preview reports row errors and duplicates before the user confirms the batch; at most 500 rows are accepted per import. CSV export follows active filters and includes all matching server-side pages. Export files contain unmasked financial values.
+
+### Recurrence and reminders
+
+Monthly remains the default recurring schedule. Weekly, every two weeks, quarterly, and yearly options use the original start date as the schedule anchor. In-app reminder settings independently control upcoming recurring charges (1, 3, 7, or 14 days ahead) and budget alerts at 80%, 90%, or 100%.
+
+Apply `insforge/migrations/007_finance_multi_currency_transfers.sql` to the Supabase database before deploying the matching application version. The migration preserves existing transaction amounts and adds nullable transfer fields for legacy records.
 
 ## Project Structure
 
@@ -216,27 +240,24 @@ Implementation notes (Next.js):
 Create `.env.local`:
 
 ```bash
-NEXT_PUBLIC_INSFORGE_URL=https://your-project.insforge.app
-NEXT_PUBLIC_INSFORGE_ANON_KEY=your-anon-key
+NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_example
+SUPABASE_SECRET_KEY=sb_secret_example
+CRON_SECRET=replace-with-random-token
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 OPENROUTER_API_KEY=your-server-only-openrouter-key
 OPENROUTER_CHAT_MODEL=openai/gpt-4o
-INSFORGE_API_KEY=your-server-only-project-admin-key
 ```
 
-Supported aliases in code:
+Set APP_URL to the production origin in Vercel. Configure Google in Supabase Auth and allow the app callback at /api/auth/oauth/google/callback. For email verification, use an SMTP provider and include {{ .Token }} in the signup email template.
 
-- InsForge URL: `NEXT_PUBLIC_INSFORGE_URL` or `INSFORGE_URL` or `INSFORGE_BASE_URL`
-- Anon key: `NEXT_PUBLIC_INSFORGE_ANON_KEY` or `INSFORGE_ANON_KEY`
-- App URL: `NEXT_PUBLIC_APP_URL` or `APP_URL`
-- Optional AI insights: `OPENROUTER_API_KEY` and `OPENROUTER_CHAT_MODEL` remain server-only and must never use a `NEXT_PUBLIC_` prefix.
-- The recurring scheduler requires the server-only `INSFORGE_API_KEY`; never expose it through a `NEXT_PUBLIC_` variable.
+Keep SUPABASE_SECRET_KEY, CRON_SECRET and OPENROUTER_API_KEY server-only.
 
 ## Setup and Run
 
 1. Install dependencies.
 2. Configure `.env.local`.
-3. Apply SQL migrations in `insforge/migrations/` to your InsForge Postgres database.
+3. Apply SQL migrations in `insforge/migrations/` to your Supabase Postgres database.
 4. Start the app.
 
 ```bash
@@ -260,7 +281,7 @@ pnpm lint
 
 ## Authentication and Session Model
 
-Monity uses InsForge auth and stores session tokens in HTTP-only cookies:
+Monity uses Supabase Auth and stores session tokens in HTTP-only cookies:
 
 - `monity_access_token` (1 day)
 - `monity_refresh_token` (30 days)
