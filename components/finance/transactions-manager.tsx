@@ -24,7 +24,7 @@ type Tx = {
   category_id: string | null;
   transfer_account_id?: string | null;
   transfer_amount?: number | null;
-  type: 'income' | 'expense' | 'transfer';
+  type: 'income' | 'expense' | 'transfer' | 'adjustment';
   amount: number;
   description: string | null;
   transaction_date: string;
@@ -81,7 +81,7 @@ export function TransactionsManager() {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [type, setType] = useState<'income' | 'expense' | 'transfer'>('expense');
+  const [type, setType] = useState<'income' | 'expense' | 'transfer' | 'adjustment'>('expense');
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [transferAccountId, setTransferAccountId] = useState('');
@@ -110,7 +110,7 @@ export function TransactionsManager() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
-  const [filterType, setFilterType] = useState<'all' | 'income' | 'expense' | 'transfer'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'income' | 'expense' | 'transfer' | 'adjustment'>('all');
   const [filterCategoryId, setFilterCategoryId] = useState('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -120,12 +120,12 @@ export function TransactionsManager() {
   const transactionsRequestIdRef = useRef(0);
   const isResetPendingRef = useRef(false);
 
-  const filteredCategories = type === 'transfer' ? [] : categories.filter((item) => item.type === type);
+  const filteredCategories = type === 'transfer' || type === 'adjustment' ? [] : categories.filter((item) => item.type === type);
   const accountMap = useMemo(() => new Map(accounts.map((item) => [item.id, item])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const filterCategories = useMemo(() => {
     if (filterType === 'all') return categories;
-    if (filterType === 'transfer') return [];
+    if (filterType === 'transfer' || filterType === 'adjustment') return [];
     return categories.filter((category) => category.type === filterType);
   }, [categories, filterType]);
   const dateWindow = useMemo(
@@ -289,7 +289,7 @@ export function TransactionsManager() {
     event.preventDefault();
 
     const selectedAccountId = accountId || accounts[0]?.id;
-    const selectedCategoryId = type === 'transfer' ? null : categoryId || filteredCategories[0]?.id;
+    const selectedCategoryId = type === 'transfer' || type === 'adjustment' ? null : categoryId || filteredCategories[0]?.id;
 
     if (!selectedAccountId) {
       const message = t('transactions.accountRequired');
@@ -298,7 +298,7 @@ export function TransactionsManager() {
       return;
     }
 
-    if (type !== 'transfer' && !selectedCategoryId) {
+    if (type !== 'transfer' && type !== 'adjustment' && !selectedCategoryId) {
       const message = t('transactions.categoryRequired');
       setError(message);
       addToast({ title: t('transactions.categoryRequiredTitle'), description: message, variant: 'error' });
@@ -383,14 +383,14 @@ export function TransactionsManager() {
     const nextCategoryId = editingCategoryId || editingTx.category_id;
     const parsedAmount = Number(editingAmount);
 
-    if (editingTx.type !== 'transfer' && !nextCategoryId) {
+    if (editingTx.type !== 'transfer' && editingTx.type !== 'adjustment' && !nextCategoryId) {
       const message = t('transactions.categoryRequired');
       setError(message);
       addToast({ title: t('transactions.categoryRequiredTitle'), description: message, variant: 'error' });
       return;
     }
 
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    if (!Number.isFinite(parsedAmount) || parsedAmount === 0 || (editingTx.type !== 'adjustment' && parsedAmount < 0)) {
       const message = t('transactions.invalidAmount');
       setError(message);
       addToast({ title: t('transactions.updateErrorTitle'), description: message, variant: 'error' });
@@ -663,12 +663,13 @@ export function TransactionsManager() {
             <div>
               <label className={financeUi.label}>{t('transactions.type')}</label>
               <StyledSelect value={type} onChange={(event) => {
-                setType(event.target.value as 'income' | 'expense' | 'transfer');
+                setType(event.target.value as 'income' | 'expense' | 'transfer' | 'adjustment');
                 setCategoryId('');
               }}>
                 <option value='expense'>{t('dashboard.expense')}</option>
                 <option value='income'>{t('dashboard.income')}</option>
                 <option value='transfer'>{t('transactions.transfer')}</option>
+                <option value='adjustment'>{t('transactions.adjustment')}</option>
               </StyledSelect>
             </div>
             <div>
@@ -705,7 +706,7 @@ export function TransactionsManager() {
                   ))}
                 </StyledSelect>
               </div>
-            ) : (
+            ) : type === 'adjustment' ? null : (
             <div>
               <label className={financeUi.label}>{t('transactions.category')}</label>
               <StyledSelect
@@ -741,6 +742,7 @@ export function TransactionsManager() {
                 required
               />
             </div>
+            {type === 'adjustment' && <p className='text-sm'>{t('transactions.adjustmentHint')}</p>}
             {type === 'transfer' ? (
               <div>
                 <label className={financeUi.label}>{t('transactions.destinationAmount')}</label>
@@ -768,6 +770,7 @@ export function TransactionsManager() {
               <input
                 className={financeUi.input}
                 placeholder={t('transactions.descriptionPlaceholder')}
+                required={type === 'adjustment'}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
@@ -798,7 +801,7 @@ export function TransactionsManager() {
               <StyledSelect
                 value={filterType}
                 onChange={(event) => {
-                  const nextType = event.target.value as 'all' | 'income' | 'expense' | 'transfer';
+                  const nextType = event.target.value as 'all' | 'income' | 'expense' | 'transfer' | 'adjustment';
                   setFilterType(nextType);
                   setFilterCategoryId('all');
                 }}
@@ -807,6 +810,7 @@ export function TransactionsManager() {
                 <option value='expense'>{t('dashboard.expense')}</option>
                 <option value='income'>{t('dashboard.income')}</option>
                 <option value='transfer'>{t('transactions.transfer')}</option>
+                <option value='adjustment'>{t('transactions.adjustment')}</option>
               </StyledSelect>
             </div>
 
@@ -908,7 +912,9 @@ export function TransactionsManager() {
               </p>
               <div className='mt-1 flex flex-wrap items-center gap-2'>
                 <p className='text-sm text-slate-600 dark:text-slate-400'>{tx.transaction_date}</p>
-                {tx.type === 'transfer' ? (
+                {tx.type === 'adjustment' ? (
+                  <span className='text-sm'>{t('transactions.adjustment')} · {accountMap.get(tx.account_id)?.name}</span>
+                ) : tx.type === 'transfer' ? (
                   <span className='rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'>
                     {t('transactions.transfer')} · {accountMap.get(tx.account_id)?.name} → {accountMap.get(tx.transfer_account_id ?? '')?.name ?? t('transactions.unknownAccount')}
                   </span>
@@ -918,11 +924,11 @@ export function TransactionsManager() {
               </div>
             </div>
             <div className='grid w-full grid-cols-2 items-center gap-2 sm:w-auto sm:grid-cols-[auto_auto_auto]'>
-              <p className={`col-span-2 text-lg font-semibold sm:col-span-1 sm:mr-2 sm:text-sm ${tx.type === 'income' ? 'text-emerald-600' : tx.type === 'transfer' ? 'text-sky-600' : 'text-rose-600'}`}>
+              <p className={`col-span-2 text-lg font-semibold sm:col-span-1 sm:mr-2 sm:text-sm ${tx.type === 'income' || (tx.type === 'adjustment' && tx.amount > 0) ? 'text-emerald-600' : tx.type === 'transfer' ? 'text-sky-600' : 'text-rose-600'}`}>
                 {displayFinancialValue(
                   tx.type === 'transfer'
                     ? `${formatMoney(tx.amount, { locale, currency: accountMap.get(tx.account_id)?.currency })} → ${formatMoney(tx.transfer_amount ?? tx.amount, { locale, currency: accountMap.get(tx.transfer_account_id ?? '')?.currency })}`
-                    : `${tx.type === 'income' ? '+' : '-'}${formatMoney(tx.amount, { locale, currency: accountMap.get(tx.account_id)?.currency })}`,
+                    : `${tx.type === 'income' || (tx.type === 'adjustment' && tx.amount > 0) ? '+' : tx.type === 'adjustment' ? '' : '-'}${formatMoney(tx.amount, { locale, currency: accountMap.get(tx.account_id)?.currency })}`,
                   shouldMask,
                 )}
               </p>
@@ -982,7 +988,7 @@ export function TransactionsManager() {
                 </div>
 
                 <form className='grid gap-3 sm:grid-cols-2' onSubmit={onUpdateTransaction}>
-                  <div>
+                  {editingTx.type !== 'adjustment' && <div>
                     <label className={financeUi.label}>{t(editingTx.type === 'transfer' ? 'transactions.destinationAccount' : 'transactions.category')}</label>
                     {editingTx.type === 'transfer' ? (
                       <StyledSelect value={editingTransferAccountId} onChange={(event) => setEditingTransferAccountId(event.target.value)} required>
@@ -1002,7 +1008,7 @@ export function TransactionsManager() {
                           </option>
                         ))}
                     </StyledSelect>}
-                  </div>
+                  </div>}
 
                   {editingTx.type === 'transfer' ? (
                     <div>
@@ -1043,6 +1049,7 @@ export function TransactionsManager() {
                     <input
                       className={financeUi.input}
                       placeholder={t('transactions.descriptionPlaceholder')}
+                      required={editingTx.type === 'adjustment'}
                       value={editingDescription}
                       onChange={(event) => setEditingDescription(event.target.value)}
                     />

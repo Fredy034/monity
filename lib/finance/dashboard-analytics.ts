@@ -4,7 +4,7 @@ export type DashboardAnalyticsTransaction = {
   categoryId: string | null;
   amount: number;
   transactionDate: string;
-  type: 'income' | 'expense' | 'transfer';
+  type: 'income' | 'expense' | 'transfer' | 'adjustment';
 };
 
 export type DashboardAnalyticsCategory = {
@@ -106,7 +106,7 @@ export function buildDashboardComparisons({
   let recentExpenseTotal = 0;
 
   for (const transaction of transactions) {
-    if (transaction.type === 'transfer') continue;
+    if (transaction.type === 'transfer' || transaction.type === 'adjustment') continue;
     const key = transactionMonthKey(transaction.transactionDate);
     const amount = Number(transaction.amount);
     if (key === previousMonth) {

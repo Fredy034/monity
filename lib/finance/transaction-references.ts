@@ -3,7 +3,7 @@ import type { createServerInsForgeClient } from '@/lib/insforge/client';
 export async function verifyTransactionReferences(
   client: ReturnType<typeof createServerInsForgeClient>,
   userId: string,
-  value: { account_id: string; category_id: string | null; transfer_account_id: string | null; type: 'income' | 'expense' | 'transfer' },
+  value: { account_id: string; category_id: string | null; transfer_account_id: string | null; type: 'income' | 'expense' | 'transfer' | 'adjustment' },
 ) {
   const accountIds = [value.account_id, value.transfer_account_id].filter((item): item is string => Boolean(item));
   const [accountsRes, categoryRes] = await Promise.all([

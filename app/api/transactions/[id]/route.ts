@@ -27,7 +27,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (refs.error) return jsonError(500, 'REFERENCE_CHECK_FAILED', refs.error.message);
   if (!refs.accountExists) return jsonError(400, 'INVALID_ACCOUNT', 'The selected account does not belong to you.');
   if (!refs.transferAccountExists) return jsonError(400, 'INVALID_TRANSFER_ACCOUNT', 'The destination account does not belong to you.');
-  if (parsed.value.type !== 'transfer' && (!refs.categoryExists || !refs.categoryMatchesType)) {
+  if (parsed.value.category_id && (!refs.categoryExists || !refs.categoryMatchesType)) {
     return jsonError(400, 'INVALID_CATEGORY', 'The selected category is not available.');
   }
   if (parsed.value.type === 'transfer' && refs.sourceCurrency === refs.destinationCurrency &&

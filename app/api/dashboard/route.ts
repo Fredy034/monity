@@ -137,7 +137,7 @@ export async function GET(request: Request) {
     categoryId: item.category_id,
     amount: Number(item.amount),
     transactionDate: item.transaction_date,
-    type: item.type as 'income' | 'expense' | 'transfer',
+    type: item.type as 'income' | 'expense' | 'transfer' | 'adjustment',
   }));
   const analyticsCategories = categories.map((item) => ({ id: item.id, name: item.name, color: item.color }));
   const categorySpendingTrend = buildCategoryTrend({
@@ -247,7 +247,7 @@ export async function GET(request: Request) {
       expenseByAccount.set(tx.account_id, (expenseByAccount.get(tx.account_id) ?? 0) + amount);
     }
 
-    monthlyFlow[monthIndex].net += signed;
+    if (tx.type !== 'adjustment') monthlyFlow[monthIndex].net += signed;
     if (tx.type === 'transfer') {
       monthlyFlow[monthIndex].cumulative_balance +=
         (!selectedAccountId || tx.account_id === selectedAccountId) && tx.transfer_source_currency === selectedCurrency
@@ -291,7 +291,7 @@ export async function GET(request: Request) {
     currencySummaryMap.set(account.currency, summary);
   }
   for (const tx of accountScopeTransactions) {
-    if (tx.type === 'transfer') continue;
+    if (tx.type === 'transfer' || tx.type === 'adjustment') continue;
     const txDate = new Date(`${tx.transaction_date}T00:00:00.000Z`);
     if (txDate < selectedMonthStart || txDate > selectedMonthEnd) continue;
     const currency = accountCurrencyById.get(tx.account_id);

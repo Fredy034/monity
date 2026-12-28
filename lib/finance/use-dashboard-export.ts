@@ -20,7 +20,7 @@ export interface DashboardExportOptions {
       category_id: string | null;
       transfer_account_id?: string | null;
       transfer_amount?: number | null;
-      type: 'income' | 'expense' | 'transfer';
+      type: 'income' | 'expense' | 'transfer' | 'adjustment';
       amount: number;
       description: string | null;
       transaction_date: string;
@@ -367,7 +367,7 @@ export function useDashboardExport() {
         const accountCurrency = accountMap.get(transaction.account_id)?.currency ?? defaultCurrency;
         const amountText = transaction.type === 'transfer'
           ? `${formatMoney(transaction.amount, { locale, currency: accountCurrency })} → ${formatMoney(transaction.transfer_amount ?? transaction.amount, { locale, currency: accountMap.get(transaction.transfer_account_id ?? '')?.currency ?? accountCurrency })}`
-          : `${transaction.type === 'income' ? '+' : '-'}${formatMoney(transaction.amount, { locale, currency: accountCurrency })}`;
+          : `${transaction.type === 'income' || (transaction.type === 'adjustment' && transaction.amount > 0) ? '+' : transaction.type === 'adjustment' ? '' : '-'}${formatMoney(transaction.amount, { locale, currency: accountCurrency })}`;
         const descriptionLines = pdf.splitTextToSize(description, titleWidth);
         const rowHeight = Math.max(descriptionLines.length * 4.2 + 3.5, 8);
         y = ensureSpace(pdf, y, rowHeight, margin);

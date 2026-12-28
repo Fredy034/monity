@@ -70,7 +70,7 @@ export async function GET(request: Request) {
     return jsonError(400, 'INVALID_CURSOR', 'The provided cursor is not valid.');
   }
 
-  if (filterType && filterType !== 'income' && filterType !== 'expense' && filterType !== 'transfer') {
+  if (filterType && filterType !== 'income' && filterType !== 'expense' && filterType !== 'transfer' && filterType !== 'adjustment') {
     return jsonError(400, 'INVALID_FILTER', 'The selected transaction type is not valid.');
   }
 
@@ -165,7 +165,7 @@ export async function POST(request: Request) {
     return jsonError(400, 'INVALID_TRANSFER_ACCOUNT', 'The destination account does not belong to you.');
   }
 
-  if (parsed.value.type !== 'transfer' && (!refs.categoryExists || !refs.categoryMatchesType)) {
+  if (parsed.value.category_id && (!refs.categoryExists || !refs.categoryMatchesType)) {
     return jsonError(400, 'INVALID_CATEGORY', 'The selected category is not available.');
   }
 

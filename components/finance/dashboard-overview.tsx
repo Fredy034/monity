@@ -43,7 +43,7 @@ type DashboardPayload = {
     category_id: string | null;
     transfer_account_id?: string | null;
     transfer_amount?: number | null;
-    type: 'income' | 'expense' | 'transfer';
+    type: 'income' | 'expense' | 'transfer' | 'adjustment';
     amount: number;
     description: string | null;
     transaction_date: string;
@@ -696,7 +696,7 @@ export function DashboardOverview() {
                     </p>
                     <div className='mt-1 flex flex-wrap items-center gap-2'>
                       <p className='text-xs text-slate-500 dark:text-slate-400'>{item.transaction_date}</p>
-                      {item.type === 'transfer' ? (
+                      {item.type === 'adjustment' ? t('transactions.adjustment') : item.type === 'transfer' ? (
                         <span className='rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'>
                           {t('transactions.transfer')}
                         </span>
@@ -709,10 +709,10 @@ export function DashboardOverview() {
                     </div>
                   </div>
                   <span
-                    className={`max-w-full break-all font-semibold min-[420px]:text-right ${item.type === 'income' ? 'text-emerald-600' : item.type === 'transfer' ? 'text-sky-600' : 'text-rose-600'}`}
+                    className={`max-w-full break-all font-semibold min-[420px]:text-right ${item.type === 'income' || (item.type === 'adjustment' && item.amount > 0) ? 'text-emerald-600' : item.type === 'transfer' ? 'text-sky-600' : 'text-rose-600'}`}
                   >
                     {displayFinancialValue(
-                      `${item.type === 'income' ? '+' : item.type === 'transfer' ? '↔ ' : '-'}${formatMoney(item.amount, {
+                      `${item.type === 'income' || (item.type === 'adjustment' && item.amount > 0) ? '+' : item.type === 'transfer' ? '↔ ' : item.type === 'adjustment' ? '' : '-'}${formatMoney(item.amount, {
                         locale,
                         currency:
                           data.accounts.find((account) => account.id === item.account_id)?.currency ?? defaultCurrency,

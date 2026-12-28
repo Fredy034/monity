@@ -54,6 +54,10 @@ Monity is a secure personal finance tracker built with Next.js and Supabase.
 
 Dashboard balances and totals are grouped by each account's native currency. Budgets are also currency-specific. A transfer is one transaction linked to two of the signed-in user's accounts; it reduces the source balance and increases the destination balance. Cross-currency transfers store both amounts and the rate snapshot, and transfers are excluded from income, expense, budget, and cash-flow totals.
 
+### Balance adjustments
+
+Use an adjustment with a signed, nonzero amount and a reason to reconcile an account. Adjustments affect balances from the transaction date onward and are excluded from income, expenses, budgets and cash flow. In CSV files use the type adjustment and leave category and destination fields empty.
+
 ### Transaction CSV format
 
 Download the CSV template from **Transactions → CSV import and export**. Keep the exact header and order:

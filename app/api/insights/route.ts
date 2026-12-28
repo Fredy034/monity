@@ -78,7 +78,7 @@ export async function POST(request: Request) {
       categoryId: transaction.category_id,
       amount: Number(transaction.amount),
       transactionDate: transaction.transaction_date,
-      type: transaction.type as 'income' | 'expense' | 'transfer',
+      type: transaction.type as 'income' | 'expense' | 'transfer' | 'adjustment',
     }));
   const currentTransactions = transactions.filter((transaction) =>
     transaction.transactionDate.startsWith(`${period.year}-${String(period.month).padStart(2, '0')}`),

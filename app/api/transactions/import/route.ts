@@ -28,7 +28,7 @@ function duplicateKey(row: Record<string, unknown>) {
 }
 
 function strictCsvAmount(value: string) {
-  if (!/^\d+(?:\.\d{1,2})?$/.test(value.trim())) return null;
+  if (!/^-?\d+(?:\.\d{1,2})?$/.test(value.trim())) return null;
   return parseAmount(value.trim());
 }
 
@@ -81,11 +81,15 @@ export async function POST(request: Request) {
     const errors: string[] = [];
     const type = row.type.trim();
     if (row.columnCount !== 8) errors.push('invalid_column_count');
-    if (!['income', 'expense', 'transfer'].includes(type)) errors.push('invalid_type');
+    if (!['income', 'expense', 'transfer', 'adjustment'].includes(type)) errors.push('invalid_type');
     const date = parseIsoDate(row.date.trim());
     if (!date) errors.push('invalid_date');
     const amount = strictCsvAmount(row.amount);
-    if (amount === null || amount <= 0) errors.push('invalid_amount');
+    if (amount === null || amount === 0 || (type !== 'adjustment' && amount < 0)) errors.push('invalid_amount');
+    if (type === 'adjustment' && !row.description.trim()) errors.push('missing_adjustment_reason');
+    if (type === 'adjustment' && (row.category.trim() || row.destinationAccount.trim() || row.destinationAmount.trim())) {
+      errors.push('unexpected_transfer_fields');
+    }
 
     const sourceMatches = accountsByName.get(normalizedName(row.account)) ?? [];
     if (sourceMatches.length !== 1) errors.push(sourceMatches.length ? 'ambiguous_account' : 'unknown_account');

@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   const search = url.searchParams.get('search')?.trim();
   const minAmount = Number(url.searchParams.get('minAmount'));
   const maxAmount = Number(url.searchParams.get('maxAmount'));
-  if (type && !['income', 'expense', 'transfer'].includes(type)) {
+  if (type && !['income', 'expense', 'transfer', 'adjustment'].includes(type)) {
     return jsonError(400, 'INVALID_FILTER', 'The selected transaction type is not valid.');
   }
 

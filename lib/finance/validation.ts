@@ -1,9 +1,9 @@
 export type AccountType = 'bank' | 'cash' | 'credit_card' | 'debit_card';
-export type TransactionType = 'income' | 'expense' | 'transfer';
+export type TransactionType = 'income' | 'expense' | 'transfer' | 'adjustment';
 export type RecurringFrequency = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly';
 
 const ACCOUNT_TYPES: AccountType[] = ['bank', 'cash', 'credit_card', 'debit_card'];
-const TRANSACTION_TYPES: TransactionType[] = ['income', 'expense', 'transfer'];
+const TRANSACTION_TYPES: TransactionType[] = ['income', 'expense', 'transfer', 'adjustment'];
 const CATEGORY_TYPES: Array<'income' | 'expense'> = ['income', 'expense'];
 const RECURRING_FREQUENCIES: RecurringFrequency[] = ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -122,7 +122,9 @@ export function parseTransactionPayload(input: unknown) {
   if (!TRANSACTION_TYPES.includes(type as TransactionType)) {
     return { ok: false as const, message: 'Invalid transaction type.' };
   }
-  if (amount === null || amount <= 0) return { ok: false as const, message: 'Amount must be greater than 0.' };
+  if (amount === null || amount === 0 || (type !== 'adjustment' && amount < 0)) {
+    return { ok: false as const, message: 'Invalid transaction amount.' };
+  }
   if (!transactionDate) return { ok: false as const, message: 'Invalid transaction date.' };
   if (type === 'transfer') {
     if (categoryId) return { ok: false as const, message: 'Transfers cannot have a category.' };
@@ -131,6 +133,10 @@ export function parseTransactionPayload(input: unknown) {
     }
     if (transferAmount === null || transferAmount <= 0) {
       return { ok: false as const, message: 'Destination amount must be greater than 0.' };
+    }
+  } else if (type === 'adjustment') {
+    if (categoryId || transferAccountId || transferAmount !== null || !description) {
+      return { ok: false as const, message: 'A balance adjustment requires a reason and no category or transfer fields.' };
     }
   } else {
     if (!categoryId) return { ok: false as const, message: 'Associated category is required.' };
@@ -314,5 +320,5 @@ export function parseRecurringExpenseUpdatePayload(input: unknown) {
 }
 
 export function signedAmount(type: TransactionType, amount: number): number {
-  return type === 'income' ? amount : type === 'expense' ? -amount : 0;
+  return type === 'transfer' ? 0 : type === 'expense' ? -amount : amount;
 }
