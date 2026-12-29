@@ -1,5 +1,7 @@
 # Financial Value Privacy Design
 
+> **Documento histórico · 2026-11-16**. Las instrucciones y pruebas propuestas reflejan el plan de esa fecha. La [guía actual](../../README.md) describe la integración con Supabase y Vercel. Sigue vigente la preferencia local para ocultar importes. Consulta el [proveedor de privacidad](../../../components/finance/financial-privacy-provider.tsx) y la [exportación de movimientos](../../../lib/finance/use-transaction-export.ts).
+
 ## Intent
 
 Let a user quickly hide financial amounts while keeping dashboard visualizations useful at a glance. Make the account menu easier to use by placing its popover below the avatar.

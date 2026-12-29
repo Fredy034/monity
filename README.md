@@ -2,10 +2,12 @@
 
 Monity is a secure personal finance tracker built with Next.js and Supabase.
 
+[Guía del propietario en español](docs/README.md) · [Guía interactiva sin conexión](docs/html/index.html) · [Modelo de datos](docs/README.md#modelo-de-datos)
+
 ## Main Features
 
-- **Accounts & Balances**: Track multiple accounts (bank, cash, cards) with real-time balances and account management.
-- **Transactions**: Add, edit, and filter income, expenses, and account transfers. Import and export with the fixed CSV template described below.
+- **Accounts & Balances**: Track multiple accounts (bank, cash, cards). The accounts and dashboard endpoints recalculate balances when queried, including future-dated transactions.
+- **Transactions**: Add, edit, and filter income, expenses, account transfers and balance adjustments. Import and export with the fixed CSV template described below.
 - **Budgets**: Set monthly category limits in a selected account currency and track matching-currency utilization.
 - **Recurring Expenses**: Automate weekly, biweekly, monthly, quarterly, or yearly expenses.
 - **Categories**: Organize your finances with system and custom categories, color coding, and easy editing.
@@ -16,7 +18,7 @@ Monity is a secure personal finance tracker built with Next.js and Supabase.
 - **Privacy-first Guidance**: Get deterministic spending recommendations and optionally request deeper AI analysis using anonymized aggregates only.
 - **Authentication & Security**: Secure login, email verification, Google OAuth, and privacy-first data protection.
 - **Localization**: Multi-language support and locale-aware money formatting for a global experience.
-- **Profile Management**: Edit your display name, avatar, and email; profile data is persisted securely.
+- **Profile Management**: Edit your display name and view your email and avatar.
 - **Collapsible Panels**: Dashboard quick add and transaction filter/add panels are collapsible and persist state locally.
 - **Mobile Friendly**: Responsive design and refined mobile finance interactions.
 - **Top Navigation**: Two-tier desktop navigation keeps the full page width available for charts and transaction data.
@@ -31,13 +33,13 @@ Monity is a secure personal finance tracker built with Next.js and Supabase.
 - Tailwind CSS 4
 - Supabase SDK (`@supabase/supabase-js`)
 
-## Latest Improvements (April 2026)
+## Interface and reporting
 
 - Dashboard quick add is collapsible and persisted in local storage.
 - Transactions page now has collapsible Add and Filters sections, both persisted in local storage.
-- Transactions supports advanced client-side filters:
-  - text search by description/account/category
-  - type and category filters
+- Transactions supports server-side filters:
+  - free-text search in the description only, including CSV export
+  - separate account, category and type filters
   - date range filters
   - amount range filters
 - Transaction editing moved to a full-screen centered modal with editable category, amount, date, and description.
@@ -66,13 +68,13 @@ Download the CSV template from **Transactions → CSV import and export**. Keep 
 date,type,account,category,amount,description,destination_account,destination_amount
 ```
 
-Use `YYYY-MM-DD` dates, `income`, `expense`, or `transfer` types, and positive decimal amounts with a period. Account and category names resolve case-insensitively and must be unambiguous for the signed-in user. For income and expense rows, leave destination columns blank. For transfer rows, leave category blank and provide the destination account and received amount. The import preview reports row errors and duplicates before the user confirms the batch; at most 500 rows are accepted per import. CSV export follows active filters and includes all matching server-side pages. Export files contain unmasked financial values.
+Use `YYYY-MM-DD` dates and the types `income`, `expense`, `transfer` or `adjustment`. Use a period as the decimal separator. Amounts must be positive except for adjustments, which accept either sign and require a nonzero value. Account and category names resolve case-insensitively and must be unambiguous for the signed-in user. For income and expense rows, leave destination columns blank. For transfer rows, leave category blank and provide the destination account and received amount. The import preview reports row errors and duplicates before the user confirms the batch. Each import accepts up to 500 rows. CSV export follows active filters and includes all matching server-side pages. Export files contain unmasked financial values.
 
 ### Recurrence and reminders
 
 Monthly remains the default recurring schedule. Weekly, every two weeks, quarterly, and yearly options use the original start date as the schedule anchor. In-app reminder settings independently control upcoming recurring charges (1, 3, 7, or 14 days ahead) and budget alerts at 80%, 90%, or 100%.
 
-Apply `insforge/migrations/007_finance_multi_currency_transfers.sql` to the Supabase database before deploying the matching application version. The migration preserves existing transaction amounts and adds nullable transfer fields for legacy records.
+Apply pending migrations through 008 before deploying the matching application version. Migration 007 adds transfer fields and 008 enables balance adjustments.
 
 ## Project Structure
 
@@ -88,7 +90,9 @@ Root
 ├── pnpm-workspace.yaml
 ├── postcss.config.mjs
 ├── proxy.ts
-├── skills-lock.json
+├── docs/
+├── tests/finance/
+├── vercel.json
 └── tsconfig.json
 
 app/
@@ -114,11 +118,18 @@ app/
       [id]/route.ts
       route.ts
     dashboard/route.ts
+    insights/route.ts
+    reminders/
+      route.ts
+      settings/route.ts
+      [id]/dismiss/route.ts
     internal/recurring-expenses/run/route.ts
     recurring-expenses/
       [id]/route.ts
       route.ts
     transactions/
+      import/route.ts
+      export/route.ts
       [id]/route.ts
       route.ts
     user/me/route.ts
@@ -135,9 +146,7 @@ app/
   sign-up/page.tsx
   transactions/page.tsx
   verify-email/page.tsx
-  apple-icon.png
   favicon.ico
-  icon.png
 
 components/
   auth/
@@ -153,6 +162,10 @@ components/
     dashboard-charts.tsx
     dashboard-overview.tsx
     finance-shell.tsx
+    financial-privacy-provider.tsx
+    finance-reminders.tsx
+    period-navigator.tsx
+    smart-insights.tsx
     profile-settings-form.tsx
     recurring-expenses-manager.tsx
     sidebar-account-section.tsx
@@ -172,12 +185,27 @@ insforge/
     002_finance.sql
     003_recurring_expenses.sql
     004_transactions_pagination_indexes.sql
+    005_recurring_expenses_timezone_currency.sql
+    006_security_remediations.sql
+    007_finance_multi_currency_transfers.sql
+    008_balance_adjustments.sql
 
 lib/
   finance/
+    ai-insights.ts
+    dashboard-analytics.ts
+    dates.ts
+    delete-validation.ts
     formatting.ts
+    insights.ts
     pdf-export.ts
+    period.ts
     recurring.ts
+    reminders.ts
+    transaction-csv.ts
+    transaction-pagination.ts
+    transaction-period.ts
+    transaction-references.ts
     use-dashboard-export.ts
     use-transaction-export.ts
     validation.ts
@@ -194,6 +222,7 @@ lib/
     client.ts
     cookies.ts
     route-session.ts
+    session-policy.ts
     session.ts
   theme/
     theme-provider.tsx
@@ -241,7 +270,7 @@ Implementation notes (Next.js):
 
 ## Environment Variables
 
-Create `.env.local`:
+Use `.env.example` as the template for `.env.local`. Replace the placeholders with development values.
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co
@@ -255,33 +284,62 @@ OPENROUTER_CHAT_MODEL=openai/gpt-4o
 
 Set APP_URL to the production origin in Vercel. Configure Google in Supabase Auth and allow the app callback at /api/auth/oauth/google/callback. For email verification, use an SMTP provider and include {{ .Token }} in the signup email template.
 
-Keep SUPABASE_SECRET_KEY, CRON_SECRET and OPENROUTER_API_KEY server-only.
+The app resolves its origin in order from `APP_URL`, `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`. Use `RECURRING_CRON_TOKEN` as a fallback if `CRON_SECRET` is absent. The optional `FX_RATE_API_URL` defaults to `https://api.frankfurter.app`. OpenRouter is optional and defaults to `openai/gpt-4o` when `OPENROUTER_CHAT_MODEL` is unset. Next.js sets `NODE_ENV` and production cookies require HTTPS.
+
+Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_KEY server-only.
 
 ## Setup and Run
 
-1. Install dependencies.
+1. Install Node.js 24 and pnpm.
 2. Configure `.env.local`.
-3. Apply SQL migrations in `insforge/migrations/` to your Supabase Postgres database.
-4. Start the app.
+3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–008 in order for a fresh database, or only pending scripts for an existing project.
+4. Install dependencies and start the app. Run the tests and lint in a separate terminal while the development server is running.
 
+<!-- commands:local -->
 ```bash
 pnpm install
 pnpm dev
+pnpm test
+pnpm lint
 ```
+<!-- /commands:local -->
 
-Production commands:
+Build and serve the production build locally:
 
+<!-- commands:build -->
 ```bash
 pnpm build
 pnpm start
+```
+<!-- /commands:build -->
+
+For a GitHub-connected Vercel project, confirm the production branch and environment variables, validate a preview and apply compatible migrations before merging. For a manual production release, use the authenticated Vercel CLI in the linked project:
+
+<!-- commands:deploy -->
+```bash
 pnpm run deploy
 ```
+<!-- /commands:deploy -->
 
-Lint:
+Vercel calls `GET /api/internal/recurring-expenses/run` daily at 06:00 UTC according to `vercel.json`. Check the production invocation log and verify the occurrence and transaction rows. Opening the dashboard can also generate overdue expenses.
 
+Use the [release checklist](docs/README.md#comprobación-de-una-publicación) in an isolated test project before merging. The [owner guide](docs/README.md#desarrollo-y-despliegue) describes test coverage and external configuration.
+
+## Documentation
+
+Edit [docs/README.md](docs/README.md) for the owner guide and [docs/commands.md](docs/commands.md) for shared commands. From the root, run the schema step when migrations change, review the Mermaid block, then generate the guide and run the check. The generator updates both README command blocks.
+
+<!-- commands:docs -->
 ```bash
-pnpm lint
+node docs/schema.mjs
+node docs/generate.mjs
+node docs/check.mjs
 ```
+<!-- /commands:docs -->
+
+The [GitHub Actions workflow](.github/workflows/documentation.yml) runs the check on pushes, pull requests and manual requests. It rebuilds the documentation in a temporary directory and checks local links, anchors, script names and generated content. It needs only Node.js and uses no deployment credentials.
+
+Open [docs/html/index.html](docs/html/index.html) directly. Select a foreign key to highlight its primary key, or select a primary key to see incoming references. The [owner guide](docs/README.md#guía-sin-conexión) explains how to add a table to the layout.
 
 ## Authentication and Session Model
 
@@ -304,6 +362,8 @@ Supported auth flows:
 The app upserts profile data in `public.user_profiles` on successful auth.
 
 ## Database Overview
+
+The `insforge` directory name and client function names are historical. The integration uses Supabase Auth and PostgreSQL through `@supabase/supabase-js`. See the [full schema](docs/README.md#modelo-de-datos).
 
 ### `001_auth.sql`
 
@@ -339,6 +399,14 @@ Creates and configures recurring-expense support:
 - transaction link fields for recurring traceability
 - recurring generation function and supporting constraints/indexes
 - RLS policies for recurring entities
+
+### Migrations 004–008
+
+- 004 adds transaction pagination indexes.
+- 005 adds time zones, currency conversion and `exchange_rates`.
+- 006 restricts access for inactive users, protects administrative functions and adds `ai_insight_usage`.
+- 007 adds currency-specific budgets, transfers, recurring schedules and reminder tables.
+- 008 allows signed balance adjustments with a reason.
 
 ## API Reference
 
@@ -420,7 +488,8 @@ System categories are read-only; only user-owned non-system categories can be up
 
 ### Transactions
 
-- `GET /api/transactions?accountId=&categoryId=&limit=`
+- `GET /api/transactions?accountId=&categoryId=&pageSize=&cursor=`
+- `POST /api/transactions/import` and `GET /api/transactions/export`
 - `POST /api/transactions`
 - `PATCH /api/transactions/:id`
 - `DELETE /api/transactions/:id`
@@ -440,7 +509,7 @@ Transaction payload:
 
 Validation highlights:
 
-- `amount > 0`
+- Income and expenses require a positive amount and category. Transfers require positive amounts, `transferAccountId` and `transferAmount`, with no category. Adjustments require a signed nonzero amount and a description, with no category or destination.
 - `transactionDate` format `YYYY-MM-DD`
 - account must belong to current user
 - category must be either system category or current user's category
@@ -458,6 +527,7 @@ Budget payload:
 {
   "categoryId": "uuid",
   "periodMonth": "2026-04-01",
+  "currency": "USD",
   "limitAmount": 500
 }
 ```
@@ -466,7 +536,7 @@ Validation highlights:
 
 - `periodMonth` must be first day of month (`YYYY-MM-01`)
 - `limitAmount > 0`
-- upsert conflict key is `(user_id, category_id, period_month)`
+- upsert conflict key is `(user_id, category_id, period_month, currency)`
 
 ### Recurring Expenses
 
@@ -483,15 +553,22 @@ Recurring payload (create):
   "accountId": "uuid",
   "categoryId": "uuid",
   "amount": 29.99,
+  "currency": "USD",
+  "timeZone": "UTC",
   "frequency": "monthly",
   "startDate": "2026-04-01",
   "isActive": true
 }
 ```
 
+### Reminders and scheduling
+
+- `GET /api/reminders`, `GET /api/reminders/settings`, `PUT /api/reminders/settings` and `POST /api/reminders/:id/dismiss`
+- `GET` or `POST /api/internal/recurring-expenses/run` requires the cron token via Bearer authorization or `x-cron-token`.
+
 ### Dashboard
 
-- `GET /api/dashboard?year=YYYY&month=M&accountId=`
+- `GET /api/dashboard?year=YYYY&month=M&currency=USD&accountId=`
 
 Returns aggregated finance data:
 
@@ -505,7 +582,7 @@ Returns aggregated finance data:
 ### Optional AI Insights
 
 - `POST /api/insights`
-  - body: `{ year, month, accountId? }`
+  - body: `{ year, month, currency, accountId? }`
 
 The endpoint reloads authorized finance aggregates server-side and sends only an allowlisted anonymous payload to OpenRouter. It never forwards transaction descriptions or identifiers, account names or identifiers, user/profile fields, email addresses, or authentication/session values. AI responses are not persisted, and deterministic Dashboard insights remain available when the model service is unavailable.
 
@@ -526,6 +603,7 @@ Protected finance pages:
 - `/recurring-expenses`
 - `/categories`
 - `/budgets`
+- `/settings/profile`
 
 Dashboard and Transactions synchronize `year` and `month` in the URL. Transactions use that calendar month by default; entering a custom date range temporarily overrides the month until the user returns to the selected period.
 
@@ -540,7 +618,7 @@ Core request parsing lives in `lib/finance/validation.ts`:
 
 ## Notes
 
-- `next.config.ts` currently uses default configuration.
+- `next.config.ts` permits remote images from GitHub and Google avatar hosts.
 - TypeScript path alias `@/*` maps to project root.
 - `strict` mode is enabled in `tsconfig.json`.
 

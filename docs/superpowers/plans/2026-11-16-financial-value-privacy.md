@@ -1,5 +1,7 @@
 # Financial Value Privacy Implementation Plan
 
+> **Documento histórico · 2026-11-16**. Las instrucciones y pruebas propuestas reflejan el plan de esa fecha. La [guía actual](../../README.md) describe la integración con Supabase y Vercel. Sigue vigente la preferencia local para ocultar importes. Consulta el [proveedor de privacidad](../../../components/finance/financial-privacy-provider.tsx) y la [exportación de movimientos](../../../lib/finance/use-transaction-export.ts).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Add a browser-persisted privacy toggle that masks financial figures while preserving chart geometry, and place the header account popover below its avatar.

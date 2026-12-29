@@ -1,5 +1,7 @@
 # Dashboard Navigation and Insights Implementation Plan
 
+> **Documento histórico · 2026-08-22**. Las instrucciones y pruebas propuestas reflejan el plan de esa fecha. La [guía actual](../../README.md) describe la integración con Supabase y Vercel. Siguen vigentes la navegación por períodos y las recomendaciones locales. El análisis opcional usa OpenRouter. Consulta el [panel](../../../app/api/dashboard/route.ts) y la [ruta de análisis](../../../app/api/insights/route.ts).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace Monity's desktop sidebar with top navigation, add shared month/year navigation to Dashboard and Transactions, preserve all existing analytics, and add category trends plus privacy-first hybrid insights.

@@ -1,5 +1,7 @@
 # Monity Dashboard, Navigation, and Insights Design
 
+> **Documento histórico · 2026-08-22**. Las instrucciones y pruebas propuestas reflejan el plan de esa fecha. La [guía actual](../../README.md) describe la integración con Supabase y Vercel. Siguen vigentes la navegación por períodos y las recomendaciones locales. El análisis opcional usa OpenRouter. Consulta el [panel](../../../app/api/dashboard/route.ts) y la [ruta de análisis](../../../app/api/insights/route.ts).
+
 Date: 2026-08-22
 Status: Approved for implementation planning
 
