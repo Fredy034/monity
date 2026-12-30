@@ -18,7 +18,7 @@ type ProfileResult = PromiseLike<{
   error: { message: string } | null;
 }>;
 
-type ProfileSyncClient = {
+export type ProfileSyncClient = {
   database: {
     from: (table: string) => {
       update: (fields: Record<string, unknown>) => {
@@ -26,9 +26,10 @@ type ProfileSyncClient = {
           select: (columns: string) => { maybeSingle: () => ProfileResult };
         };
       };
-      insert: (rows: Array<Record<string, unknown>>) => {
-        select: (columns: string) => { single: () => ProfileResult };
+      select: (columns: string) => {
+        eq: (column: string, value: string) => { maybeSingle: () => ProfileResult };
       };
+      insert: (rows: Array<Record<string, unknown>>) => PromiseLike<{ error: { message: string } | null }>;
     };
   };
 };
@@ -52,13 +53,18 @@ export async function synchronizeUserProfile(
   if (firstUpdate.error) return null;
   if (firstUpdate.data) return firstUpdate.data;
 
-  const inserted = await client.database
-    .from('user_profiles')
-    .insert([{ user_id: userId, ...profileFields }])
-    .select(PROFILE_COLUMNS)
-    .single();
+  // Do not ask the insert to return the row. RLS only lets an active user read their profile, and
+  // that check cannot see the row while the same statement is still creating it.
+  const inserted = await client.database.from('user_profiles').insert([{ user_id: userId, ...profileFields }]);
 
-  if (!inserted.error && inserted.data) return inserted.data;
+  if (!inserted.error) {
+    const created = await client.database
+      .from('user_profiles')
+      .select(PROFILE_COLUMNS)
+      .eq('user_id', userId)
+      .maybeSingle();
+    return created.error ? null : created.data;
+  }
 
   // Another concurrent authentication may have inserted the row after our first update.
   const racedUpdate = await updateExisting();

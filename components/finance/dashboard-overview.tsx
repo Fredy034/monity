@@ -7,12 +7,15 @@ import {
   DashboardCharts,
   type DashboardChartsPayload,
 } from '@/components/finance/dashboard-charts';
+import { FirstSteps } from '@/components/finance/first-steps';
 import { PeriodNavigator } from '@/components/finance/period-navigator';
 import { SmartInsights } from '@/components/finance/smart-insights';
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
+import { apiJson, apiRequest } from '@/lib/api-client';
+import { localDateOnly, localFinancePeriod } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import type { DashboardComparisons } from '@/lib/finance/dashboard-analytics';
 import { buildDeterministicInsights } from '@/lib/finance/insights';
@@ -20,6 +23,7 @@ import type { AiInsightResult } from '@/lib/finance/ai-insights';
 import { parseFinancePeriodParams, type FinancePeriod } from '@/lib/finance/period';
 import { useDashboardExport } from '@/lib/finance/use-dashboard-export';
 import { useI18n } from '@/lib/i18n/client';
+import { usePendingAction } from '@/lib/use-pending-action';
 
 type DashboardPayload = {
   selected_currency: string;
@@ -78,23 +82,22 @@ type Category = {
 const QUICK_ADD_STORAGE_KEY = 'monity.dashboard.quickAddOpen';
 
 export function DashboardOverview() {
-  const { t, locale } = useI18n();
+  const { t, locale, errorText } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
   const { exportDashboardToPDF } = useDashboardExport();
-  const currentYear = new Date().getUTCFullYear();
-  const currentMonth = new Date().getUTCMonth() + 1;
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [isGeneratingInsights, setIsGeneratingInsights] = useState(false);
   const [aiInsightResult, setAiInsightResult] = useState<AiInsightResult | null>(null);
   const [aiInsightError, setAiInsightError] = useState<string | null>(null);
   const [canRenderCharts, setCanRenderCharts] = useState(false);
 
-  const [selectedPeriod, setSelectedPeriod] = useState<FinancePeriod>({ year: currentYear, month: currentMonth });
+  const [selectedPeriod, setSelectedPeriod] = useState<FinancePeriod>(() => localFinancePeriod());
   const [hasLoadedPeriodFromUrl, setHasLoadedPeriodFromUrl] = useState(false);
   const dashboardRequestIdRef = useRef(0);
   const selectedYear = selectedPeriod.year;
@@ -107,8 +110,8 @@ export function DashboardOverview() {
   const [categoryId, setCategoryId] = useState('');
   const [amount, setAmount] = useState('0');
   const [description, setDescription] = useState('');
-  const [transactionDate, setTransactionDate] = useState(new Date().toISOString().slice(0, 10));
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [transactionDate, setTransactionDate] = useState(() => localDateOnly());
+  const { isPending: isSubmitting, run: runSubmit } = usePendingAction();
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [hasLoadedQuickAddPreference, setHasLoadedQuickAddPreference] = useState(false);
 
@@ -190,54 +193,26 @@ export function DashboardOverview() {
       query.set('accountId', selectedAccountScope);
     }
 
+    setIsRefreshing(true);
     try {
-      const response = await fetch(`/api/dashboard?${query.toString()}`);
-      const payload = await response.json();
+      const payload = await apiJson<{ data: DashboardPayload }>(`/api/dashboard?${query.toString()}`);
       if (requestId !== dashboardRequestIdRef.current) return;
-      if (!response.ok) {
-        const message = payload.message ?? t('dashboard.loadFailed');
-        setError(message);
-        addToast({ title: t('dashboard.loadErrorTitle'), description: message, variant: 'error' });
-        return;
-      }
-
-      setError(null);
       setData(payload.data);
-      if (payload.data?.selected_currency && payload.data.selected_currency !== selectedCurrency) {
-        setSelectedCurrency(payload.data.selected_currency);
-      }
-
-      const nextYear = Number(payload.data?.charts?.selected_year ?? selectedYear);
-      if (Number.isFinite(nextYear) && nextYear !== selectedYear) {
-        setSelectedPeriod((period) => ({ ...period, year: nextYear }));
-      }
-
-      const nextMonth = Number(payload.data?.charts?.selected_month ?? selectedMonth);
-      if (Number.isFinite(nextMonth) && nextMonth >= 1 && nextMonth <= 12 && nextMonth !== selectedMonth) {
-        setSelectedPeriod((period) => ({ ...period, month: nextMonth }));
-      }
-
-      const nextAccount = (payload.data?.charts?.selected_account_id as string | null) ?? 'all';
-      if (nextAccount !== selectedAccountScope) {
-        setSelectedAccountScope(nextAccount);
-      }
-    } catch {
+      setLoadError(null);
+    } catch (reason) {
       if (requestId !== dashboardRequestIdRef.current) return;
-      const message = t('dashboard.loadFailed');
-      setError(message);
-      addToast({ title: t('dashboard.loadErrorTitle'), description: message, variant: 'error' });
+      setLoadError(errorText(reason, t('dashboard.loadFailed')));
+    } finally {
+      if (requestId === dashboardRequestIdRef.current) setIsRefreshing(false);
     }
-  }, [addToast, selectedAccountScope, selectedCurrency, selectedMonth, selectedYear, t]);
+  }, [errorText, selectedAccountScope, selectedCurrency, selectedMonth, selectedYear, t]);
 
   useEffect(() => {
     setSelectedPeriod(
-      parseFinancePeriodParams(new URLSearchParams(window.location.search), {
-        year: currentYear,
-        month: currentMonth,
-      }),
+      parseFinancePeriodParams(new URLSearchParams(window.location.search), localFinancePeriod()),
     );
     setHasLoadedPeriodFromUrl(true);
-  }, [currentMonth, currentYear]);
+  }, []);
 
   useEffect(() => {
     if (!hasLoadedPeriodFromUrl) return;
@@ -248,28 +223,26 @@ export function DashboardOverview() {
   }, [hasLoadedPeriodFromUrl, selectedMonth, selectedYear]);
 
   const fetchCategories = useCallback(async () => {
-    const response = await fetch('/api/categories');
-    const payload = await response.json();
-    if (!response.ok) {
-      const message = payload.message ?? t('dashboard.loadCategoriesFailed');
-      setError(message);
-      addToast({ title: t('dashboard.loadCategoriesErrorTitle'), description: message, variant: 'error' });
-      return;
+    try {
+      const payload = await apiJson<{ data?: Category[] }>('/api/categories');
+      setCategories(payload.data ?? []);
+    } catch (reason) {
+      addToast({
+        title: t('dashboard.loadCategoriesErrorTitle'),
+        description: errorText(reason, t('dashboard.loadCategoriesFailed')),
+        variant: 'error',
+      });
     }
-
-    setCategories(payload.data ?? []);
-  }, [addToast, t]);
+  }, [addToast, errorText, t]);
 
   useEffect(() => {
-    void (async () => {
-      setIsLoading(true);
-      try {
-        await Promise.all([fetchDashboard(), fetchCategories()]);
-      } finally {
-        setIsLoading(false);
-      }
-    })();
-  }, [fetchCategories, fetchDashboard]);
+    void fetchCategories();
+  }, [fetchCategories]);
+
+  useEffect(() => {
+    if (!hasLoadedPeriodFromUrl) return;
+    void fetchDashboard();
+  }, [fetchDashboard, hasLoadedPeriodFromUrl]);
 
   useEffect(() => {
     if (!quickAddAccountId && data?.accounts[0]?.id) {
@@ -298,38 +271,31 @@ export function DashboardOverview() {
 
   async function onAddTransaction(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
+    setFormError(null);
 
     const selectedAccount = quickAddAccountId || data?.accounts[0]?.id;
     const selectedCategory = categoryId || filteredCategories[0]?.id;
 
     if (!selectedAccount || !selectedCategory) {
-      const message = t('dashboard.missingDetails');
-      setError(message);
-      addToast({ title: t('dashboard.missingDetailsTitle'), description: message, variant: 'error' });
+      setFormError(t('dashboard.missingDetails'));
       return;
     }
 
-    setIsSubmitting(true);
-    try {
-      const response = await fetch('/api/transactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: txType,
-          accountId: selectedAccount,
-          categoryId: selectedCategory,
-          amount: Number(amount),
-          description,
-          transactionDate,
-        }),
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        const message = payload.message ?? t('dashboard.addFailed');
-        setError(message);
-        addToast({ title: t('dashboard.saveErrorTitle'), description: message, variant: 'error' });
+    await runSubmit(async () => {
+      try {
+        await apiRequest('/api/transactions', {
+          method: 'POST',
+          body: {
+            type: txType,
+            accountId: selectedAccount,
+            categoryId: selectedCategory,
+            amount: Number(amount),
+            description,
+            transactionDate,
+          },
+        });
+      } catch (reason) {
+        setFormError(errorText(reason, t('dashboard.addFailed')));
         return;
       }
 
@@ -337,13 +303,10 @@ export function DashboardOverview() {
       setDescription('');
       addToast({ title: t('dashboard.added'), description: t('dashboard.addedDescription') });
       await fetchDashboard();
-    } finally {
-      setIsSubmitting(false);
-    }
+    });
   }
 
   async function handleExport() {
-    setError(null);
     if (!data) {
       return;
     }
@@ -363,7 +326,6 @@ export function DashboardOverview() {
     } catch (err) {
       console.error('Export failed:', err);
       const message = t('dashboard.exportErrorDescription');
-      setError(message);
       addToast({
         title: t('dashboard.exportErrorTitle'),
         description: message,
@@ -378,31 +340,42 @@ export function DashboardOverview() {
     setIsGeneratingInsights(true);
     setAiInsightError(null);
     try {
-      const response = await fetch('/api/insights', {
+      const payload = await apiJson<{ data: AiInsightResult }>('/api/insights', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           year: selectedYear,
           month: selectedMonth,
           currency: defaultCurrency,
           ...(selectedAccountScope !== 'all' ? { accountId: selectedAccountScope } : {}),
-        }),
+        },
       });
-      const payload = await response.json();
-      if (!response.ok) {
-        setAiInsightError(payload.message ?? t('dashboard.aiAnalysisFailed'));
-        return;
-      }
-      setAiInsightResult(payload.data as AiInsightResult);
-    } catch {
-      setAiInsightError(t('dashboard.aiAnalysisFailed'));
+      setAiInsightResult(payload.data);
+    } catch (reason) {
+      setAiInsightError(errorText(reason, t('dashboard.aiAnalysisFailed')));
     } finally {
       setIsGeneratingInsights(false);
     }
   }
 
-  if (error) return <p className={financeUi.errorBanner}>{error}</p>;
-  if (isLoading || !data)
+  const loadErrorBanner = loadError ? (
+    <div
+      role='alert'
+      className={`${financeUi.errorBanner} flex flex-wrap items-center justify-between gap-3`}
+    >
+      <p>{loadError}</p>
+      <button
+        type='button'
+        className={financeUi.secondaryButton}
+        onClick={() => void fetchDashboard()}
+        disabled={isRefreshing}
+      >
+        {t('common.retry')}
+      </button>
+    </div>
+  ) : null;
+
+  if (!data && loadErrorBanner) return loadErrorBanner;
+  if (!data)
     return (
       <div className={financeUi.loadingWrap}>
         <span className={financeUi.spinner} />
@@ -410,9 +383,15 @@ export function DashboardOverview() {
       </div>
     );
 
+  if (data.accounts.length === 0) return <FirstSteps />;
+
   return (
     <div className='space-y-6'>
-      <div className='space-y-6'>
+      {loadErrorBanner}
+      <div
+        className={`space-y-6 transition-opacity ${isRefreshing || loadError ? 'opacity-60' : ''}`}
+        aria-busy={isRefreshing}
+      >
         <section className={financeUi.formCard}>
           <div className='flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
             <div className='min-w-0'>
@@ -445,7 +424,10 @@ export function DashboardOverview() {
                 <label className={financeUi.label}>{t('dashboard.type')}</label>
                 <StyledSelect
                   value={txType}
-                  onChange={(event) => setTxType(event.target.value as 'income' | 'expense')}
+                  onChange={(event) => {
+                    setTxType(event.target.value as 'income' | 'expense');
+                    setCategoryId('');
+                  }}
                 >
                   <option value='expense'>{t('dashboard.expense')}</option>
                   <option value='income'>{t('dashboard.income')}</option>
@@ -476,6 +458,7 @@ export function DashboardOverview() {
                 <input
                   type='number'
                   step='0.01'
+                  min='0.01'
                   className={financeUi.input}
                   value={amount}
                   onChange={(event) => setAmount(event.target.value)}
@@ -509,6 +492,11 @@ export function DashboardOverview() {
                   placeholder={t('dashboard.descriptionPlaceholder')}
                 />
               </div>
+              {formError ? (
+                <p role='alert' className={`${financeUi.errorBanner} sm:col-span-2 xl:col-span-6`}>
+                  {formError}
+                </p>
+              ) : null}
             </form>
           ) : null}
         </section>

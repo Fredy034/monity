@@ -7,8 +7,10 @@ import { useFinancialPrivacy } from '@/components/finance/financial-privacy-prov
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
+import { apiJson, apiRequest } from '@/lib/api-client';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { useI18n } from '@/lib/i18n/client';
+import { usePendingAction } from '@/lib/use-pending-action';
 
 type Account = {
   id: string;
@@ -21,7 +23,7 @@ type Account = {
 };
 
 export function AccountsManager() {
-  const { t, locale } = useI18n();
+  const { t, locale, errorText } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -32,25 +34,31 @@ export function AccountsManager() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const { isPending: isDeleting, run: runDelete } = usePendingAction();
+  const { isPending: isCreating, run: runCreate } = usePendingAction();
+
+  const reportError = useCallback(
+    (reason: unknown, title: string, fallback: string) => {
+      const message = errorText(reason, fallback);
+      setError(message);
+      addToast({ title, description: message, variant: 'error' });
+    },
+    [addToast, errorText],
+  );
 
   const load = useCallback(async () => {
     setIsLoading(true);
-    setError(null);
 
     try {
-      const response = await fetch('/api/accounts');
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.message ?? t('accounts.loadFailed'));
+      const payload = await apiJson<{ data?: Account[] }>('/api/accounts');
       setAccounts(payload.data ?? []);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : t('accounts.loadFailed');
-      setError(message);
-      addToast({ title: t('accounts.loadErrorTitle'), description: message, variant: 'error' });
+      setError(null);
+    } catch (reason) {
+      reportError(reason, t('accounts.loadErrorTitle'), t('accounts.loadFailed'));
     } finally {
       setIsLoading(false);
     }
-  }, [addToast, t]);
+  }, [reportError, t]);
 
   useEffect(() => {
     void load();
@@ -58,54 +66,42 @@ export function AccountsManager() {
 
   async function onCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
 
-    const response = await fetch('/api/accounts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name,
-        type,
-        currency,
-        initialBalance: Number(initialBalance),
-        isActive: true,
-      }),
-    });
-
-    const payload = await response.json();
-    if (!response.ok) {
-      const message = payload.message ?? t('accounts.createFailed');
-      setError(message);
-      addToast({ title: t('accounts.createErrorTitle'), description: message, variant: 'error' });
-      return;
-    }
-
-    setName('');
-    setInitialBalance('0');
-    addToast({ title: t('accounts.createSuccessTitle'), description: t('accounts.createSuccessText') });
-    await load();
-  }
-
-  async function onDeleteConfirm() {
-    if (!deleteTarget || isDeleting) return;
-
-    setIsDeleting(true);
-    try {
-      const response = await fetch(`/api/accounts/${deleteTarget.id}`, { method: 'DELETE' });
-      if (!response.ok) {
-        const payload = await response.json();
-        const message = payload.message ?? t('accounts.deleteFailed');
-        setError(message);
-        addToast({ title: t('accounts.deleteErrorTitle'), description: message, variant: 'error' });
+    await runCreate(async () => {
+      try {
+        await apiRequest('/api/accounts', {
+          method: 'POST',
+          body: { name, type, currency, initialBalance: Number(initialBalance), isActive: true },
+        });
+      } catch (reason) {
+        reportError(reason, t('accounts.createErrorTitle'), t('accounts.createFailed'));
         return;
       }
 
+      setName('');
+      setInitialBalance('0');
+      addToast({ title: t('accounts.createSuccessTitle'), description: t('accounts.createSuccessText') });
+      await load();
+    });
+  }
+
+  async function onDeleteConfirm() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+
+    await runDelete(async () => {
+      try {
+        await apiRequest(`/api/accounts/${target.id}`, { method: 'DELETE' });
+      } catch (reason) {
+        reportError(reason, t('accounts.deleteErrorTitle'), t('accounts.deleteFailed'));
+        return;
+      }
+
+      setError(null);
       setDeleteTarget(null);
       addToast({ title: t('accounts.deleteSuccessTitle'), description: t('accounts.deleteSuccessText') });
       await load();
-    } finally {
-      setIsDeleting(false);
-    }
+    });
   }
 
   return (
@@ -157,8 +153,8 @@ export function AccountsManager() {
           />
         </div>
         <div className='flex items-end'>
-          <button type='submit' className={`${financeUi.primaryButton} w-full`}>
-            {t('accounts.add')}
+          <button type='submit' className={`${financeUi.primaryButton} w-full`} disabled={isCreating}>
+            {isCreating ? t('common.saving') : t('accounts.add')}
           </button>
         </div>
       </form>

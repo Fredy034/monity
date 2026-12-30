@@ -60,14 +60,10 @@ test('recovers when concurrent first-login profile creation loses the insert rac
             }),
           }),
         }),
-        insert: () => ({
-          select: () => ({
-            single: async () => {
-              operations.push('insert-conflict');
-              return { data: null, error: { message: 'duplicate key' } };
-            },
-          }),
-        }),
+        insert: async () => {
+          operations.push('insert-conflict');
+          return { error: { message: 'duplicate key' } };
+        },
       }),
     },
   };
@@ -82,4 +78,38 @@ test('recovers when concurrent first-login profile creation loses the insert rac
 
   assert.deepEqual(operations, ['update', 'insert-conflict', 'update']);
   assert.deepEqual(result, { user_id: 'user-1', status: 'active' });
+});
+
+test('creates a first profile without asking the insert to return the row', async () => {
+  const operations: string[] = [];
+  const profile = { user_id: 'user-2', status: 'active' };
+  const client = {
+    database: {
+      from: () => ({
+        update: () => ({
+          eq: () => ({ select: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+        }),
+        insert: (rows: Array<Record<string, unknown>>) => {
+          operations.push(`insert:${rows[0].user_id}`);
+          const result = Promise.resolve({ error: null });
+          return Object.assign(result, {
+            select: () => assert.fail('RLS rejects a profile insert that returns the new row'),
+          });
+        },
+        select: () => ({
+          eq: (_column: string, value: string) => ({
+            maybeSingle: async () => {
+              operations.push(`read:${value}`);
+              return { data: profile, error: null };
+            },
+          }),
+        }),
+      }),
+    },
+  };
+
+  const result = await sessionSecurity.synchronizeUserProfile(client, 'user-2', { email: 'user@example.com' });
+
+  assert.deepEqual(operations, ['insert:user-2', 'read:user-2']);
+  assert.deepEqual(result, profile);
 });

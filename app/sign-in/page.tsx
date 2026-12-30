@@ -5,14 +5,20 @@ import { CredentialsForm } from '@/components/auth/credentials-form';
 import { withLocale } from '@/lib/i18n';
 import { getServerTranslator } from '@/lib/i18n/server';
 import { getResolvedSessionFromCookies } from '@/lib/insforge/session';
+import { safeNextPath } from '@/lib/safe-next-path';
 import { cookies } from 'next/headers';
 
-export default async function SignInPage() {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
+  const { next } = await searchParams;
   const session = await getResolvedSessionFromCookies(await cookies());
   const { locale, t } = await getServerTranslator();
 
   if (session) {
-    redirect(withLocale(locale, '/dashboard'));
+    redirect(withLocale(locale, safeNextPath(typeof next === 'string' ? next : null, '/dashboard')));
   }
 
   return (
@@ -25,7 +31,7 @@ export default async function SignInPage() {
         <h2 className='text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-300'>
           {t('auth.signIn.cardTitle')}
         </h2>
-        <p className='mt-2 text-sm leading-6 text-slate-600'>{t('auth.signIn.cardText')}</p>
+        <p className='mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400'>{t('auth.signIn.cardText')}</p>
       </div>
       <CredentialsForm
         mode='sign-in'

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { createPortal } from 'react-dom';
 
 import { ActionButton } from '@/components/finance/action-button';
@@ -9,12 +10,15 @@ import { useFinancialPrivacy } from '@/components/finance/financial-privacy-prov
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
+import { apiJson, apiRequest } from '@/lib/api-client';
+import { localDateOnly } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { canLoadMoreTransactions } from '@/lib/finance/transaction-pagination';
 import { resolveTransactionDateWindow } from '@/lib/finance/transaction-period';
 import { useTransactionExport } from '@/lib/finance/use-transaction-export';
 import { transactionCsvTemplate } from '@/lib/finance/transaction-csv';
 import { useI18n } from '@/lib/i18n/client';
+import { usePendingAction } from '@/lib/use-pending-action';
 
 type Account = { id: string; name: string; currency: string; is_active: boolean };
 type Category = { id: string; name: string; type: 'income' | 'expense'; color: string | null };
@@ -68,13 +72,14 @@ function appendWithoutDuplicates(existing: Tx[], incoming: Tx[]) {
 }
 
 export function TransactionsManager() {
-  const { t, locale } = useI18n();
+  const { t, locale, errorText, withLocale } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
   const { exportTransactionsToPDF } = useTransactionExport();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [transactions, setTransactions] = useState<Tx[]>([]);
+  const [hasLoadedLookups, setHasLoadedLookups] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,16 +93,17 @@ export function TransactionsManager() {
   const [transferAmount, setTransferAmount] = useState('0');
   const [amount, setAmount] = useState('0');
   const [description, setDescription] = useState('');
-  const [transactionDate, setTransactionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [transactionDate, setTransactionDate] = useState(() => localDateOnly());
   const [editingTx, setEditingTx] = useState<Tx | null>(null);
   const [editingCategoryId, setEditingCategoryId] = useState('');
   const [editingTransferAccountId, setEditingTransferAccountId] = useState('');
   const [editingTransferAmount, setEditingTransferAmount] = useState('0');
   const [editingAmount, setEditingAmount] = useState('0');
   const [editingDescription, setEditingDescription] = useState('');
-  const [editingDate, setEditingDate] = useState(new Date().toISOString().slice(0, 10));
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const [editingDate, setEditingDate] = useState(() => localDateOnly());
+  const { isPending: isCreating, run: runCreate } = usePendingAction();
+  const { isPending: isUpdating, run: runUpdate } = usePendingAction();
+  const { isPending: isDeleting, run: runDelete } = usePendingAction();
   const [isModalHostReady, setIsModalHostReady] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Tx | null>(null);
   const [isAddPanelOpen, setIsAddPanelOpen] = useState(false);
@@ -133,23 +139,28 @@ export function TransactionsManager() {
     [fromDate, toDate],
   );
 
-  const loadLookups = useCallback(async () => {
-    const [accountsRes, categoriesRes] = await Promise.all([fetch('/api/accounts'), fetch('/api/categories')]);
-    const [accountsPayload, categoriesPayload] = await Promise.all([accountsRes.json(), categoriesRes.json()]);
-
-    if (!accountsRes.ok || !categoriesRes.ok) {
-      const message = accountsPayload.message ?? categoriesPayload.message ?? t('transactions.loadFailed');
+  const reportError = useCallback(
+    (reason: unknown, title: string, fallback: string) => {
+      const message = errorText(reason, fallback);
       setError(message);
-      addToast({ title: t('transactions.loadErrorTitle'), description: message, variant: 'error' });
-      return;
+      addToast({ title, description: message, variant: 'error' });
+    },
+    [addToast, errorText],
+  );
+
+  const loadLookups = useCallback(async () => {
+    try {
+      const [accountsPayload, categoriesPayload] = await Promise.all([
+        apiJson<{ data?: Account[] }>('/api/accounts'),
+        apiJson<{ data?: Category[] }>('/api/categories'),
+      ]);
+      setAccounts((accountsPayload.data ?? []).filter((item) => item.is_active));
+      setCategories(categoriesPayload.data ?? []);
+      setHasLoadedLookups(true);
+    } catch (reason) {
+      reportError(reason, t('transactions.loadErrorTitle'), t('transactions.loadFailed'));
     }
-
-    const accountData = (accountsPayload.data ?? []).filter((item: Account) => item.is_active);
-    const categoryData = categoriesPayload.data ?? [];
-
-    setAccounts(accountData);
-    setCategories(categoryData);
-  }, [addToast, t]);
+  }, [reportError, t]);
 
   const fetchTransactions = useCallback(
     async ({ cursor, reset }: { cursor?: string | null; reset: boolean }) => {
@@ -184,16 +195,8 @@ export function TransactionsManager() {
           params.set('search', normalizedSearch);
         }
 
-        const response = await fetch(`/api/transactions?${params.toString()}`);
-        const payload = (await response.json()) as TransactionsPagePayload;
+        const payload = await apiJson<TransactionsPagePayload>(`/api/transactions?${params.toString()}`);
         if (requestId !== transactionsRequestIdRef.current) return;
-
-        if (!response.ok) {
-          const message = payload.message ?? t('transactions.loadFailed');
-          setError(message);
-          addToast({ title: t('transactions.loadErrorTitle'), description: message, variant: 'error' });
-          return;
-        }
 
         const nextBatch = payload.data ?? [];
         const nextPageCursor = payload.page?.nextCursor ?? null;
@@ -202,11 +205,9 @@ export function TransactionsManager() {
         setTransactions((prev) => (reset ? nextBatch : appendWithoutDuplicates(prev, nextBatch)));
         setNextCursor(nextPageCursor);
         setHasMore(nextHasMore);
-      } catch {
+      } catch (reason) {
         if (requestId !== transactionsRequestIdRef.current) return;
-        const message = t('transactions.loadFailed');
-        setError(message);
-        addToast({ title: t('transactions.loadErrorTitle'), description: message, variant: 'error' });
+        reportError(reason, t('transactions.loadErrorTitle'), t('transactions.loadFailed'));
       } finally {
         if (requestId === transactionsRequestIdRef.current) {
           if (reset) isResetPendingRef.current = false;
@@ -215,7 +216,7 @@ export function TransactionsManager() {
         }
       }
     },
-    [addToast, dateWindow.fromDate, dateWindow.toDate, debouncedSearchQuery, filterCategoryId, filterType, maxAmount, minAmount, t],
+    [dateWindow.fromDate, dateWindow.toDate, debouncedSearchQuery, filterCategoryId, filterType, maxAmount, minAmount, reportError, t],
   );
 
   useEffect(() => {
@@ -305,57 +306,52 @@ export function TransactionsManager() {
       return;
     }
 
-    const response = await fetch('/api/transactions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type,
-        accountId: selectedAccountId,
-        ...(selectedCategoryId ? { categoryId: selectedCategoryId } : {}),
-        amount: Number(amount),
-        ...(type === 'transfer' ? { transferAccountId, transferAmount: Number(transferAmount) } : {}),
-        description,
-        transactionDate,
-      }),
-    });
-
-    const payload = await response.json();
-    if (!response.ok) {
-      const message = payload.message ?? t('transactions.createFailed');
-      setError(message);
-      addToast({ title: t('transactions.createErrorTitle'), description: message, variant: 'error' });
-      return;
-    }
-
-    setTransferAccountId('');
-    setTransferAmount('0');
-    setCategoryId('');
-    setDescription('');
-    setAmount('0');
-    addToast({ title: t('transactions.createSuccessTitle'), description: t('transactions.createSuccessText') });
-    await fetchTransactions({ reset: true });
-  }
-
-  async function onDeleteConfirm() {
-    if (!deleteTarget || isDeleting) return;
-
-    setIsDeleting(true);
-    try {
-      const response = await fetch(`/api/transactions/${deleteTarget.id}`, { method: 'DELETE' });
-      if (!response.ok) {
-        const payload = await response.json();
-        const message = payload.message ?? t('transactions.deleteFailed');
-        setError(message);
-        addToast({ title: t('transactions.deleteErrorTitle'), description: message, variant: 'error' });
+    await runCreate(async () => {
+      try {
+        await apiRequest('/api/transactions', {
+          method: 'POST',
+          body: {
+            type,
+            accountId: selectedAccountId,
+            ...(selectedCategoryId ? { categoryId: selectedCategoryId } : {}),
+            amount: Number(amount),
+            ...(type === 'transfer' ? { transferAccountId, transferAmount: Number(transferAmount) } : {}),
+            description,
+            transactionDate,
+          },
+        });
+      } catch (reason) {
+        reportError(reason, t('transactions.createErrorTitle'), t('transactions.createFailed'));
         return;
       }
 
+      setTransferAccountId('');
+      setTransferAmount('0');
+      setCategoryId('');
+      setDescription('');
+      setAmount('0');
+      addToast({ title: t('transactions.createSuccessTitle'), description: t('transactions.createSuccessText') });
+      await fetchTransactions({ reset: true });
+    });
+  }
+
+  async function onDeleteConfirm() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+
+    await runDelete(async () => {
+      try {
+        await apiRequest(`/api/transactions/${target.id}`, { method: 'DELETE' });
+      } catch (reason) {
+        reportError(reason, t('transactions.deleteErrorTitle'), t('transactions.deleteFailed'));
+        return;
+      }
+
+      setError(null);
       setDeleteTarget(null);
       addToast({ title: t('transactions.deleteSuccessTitle'), description: t('transactions.deleteSuccessText') });
       await fetchTransactions({ reset: true });
-    } finally {
-      setIsDeleting(false);
-    }
+    });
   }
 
   function startEdit(tx: Tx) {
@@ -373,7 +369,7 @@ export function TransactionsManager() {
     setEditingCategoryId('');
     setEditingAmount('0');
     setEditingDescription('');
-    setEditingDate(new Date().toISOString().slice(0, 10));
+    setEditingDate(localDateOnly());
   }
 
   async function onUpdateTransaction(event: React.FormEvent<HTMLFormElement>) {
@@ -397,38 +393,32 @@ export function TransactionsManager() {
       return;
     }
 
-    setIsUpdating(true);
-    try {
-      const response = await fetch(`/api/transactions/${editingTx.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: editingTx.type,
-          accountId: editingTx.account_id,
-          ...(nextCategoryId ? { categoryId: nextCategoryId } : {}),
-          amount: parsedAmount,
-          ...(editingTx.type === 'transfer'
-            ? { transferAccountId: editingTransferAccountId, transferAmount: Number(editingTransferAmount) }
-            : {}),
-          description: editingDescription,
-          transactionDate: editingDate,
-        }),
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        const message = payload.message ?? t('transactions.updateFailed');
-        setError(message);
-        addToast({ title: t('transactions.updateErrorTitle'), description: message, variant: 'error' });
+    const target = editingTx;
+    await runUpdate(async () => {
+      try {
+        await apiRequest(`/api/transactions/${target.id}`, {
+          method: 'PATCH',
+          body: {
+            type: target.type,
+            accountId: target.account_id,
+            ...(nextCategoryId ? { categoryId: nextCategoryId } : {}),
+            amount: parsedAmount,
+            ...(target.type === 'transfer'
+              ? { transferAccountId: editingTransferAccountId, transferAmount: Number(editingTransferAmount) }
+              : {}),
+            description: editingDescription,
+            transactionDate: editingDate,
+          },
+        });
+      } catch (reason) {
+        reportError(reason, t('transactions.updateErrorTitle'), t('transactions.updateFailed'));
         return;
       }
 
       addToast({ title: t('transactions.updateSuccessTitle'), description: t('transactions.updateSuccessText') });
       cancelEdit();
       await fetchTransactions({ reset: true });
-    } finally {
-      setIsUpdating(false);
-    }
+    });
   }
 
   function clearFilters() {
@@ -506,15 +496,11 @@ export function TransactionsManager() {
   async function handleCsvExport() {
     setIsCsvBusy(true);
     try {
-      const response = await fetch(`/api/transactions/export?${currentCsvFilters().toString()}`);
-      if (!response.ok) {
-        const payload = await response.json();
-        throw new Error(payload.message ?? t('transactions.csvExportFailed'));
-      }
+      const response = await apiRequest(`/api/transactions/export?${currentCsvFilters().toString()}`);
       downloadTextFile(await response.text(), 'monity-transactions.csv', 'text/csv;charset=utf-8');
       addToast({ title: t('transactions.csvExportSuccessTitle'), description: t('transactions.csvExportSuccessText') });
     } catch (exportError) {
-      addToast({ title: t('transactions.csvExportFailed'), description: exportError instanceof Error ? exportError.message : t('transactions.csvExportFailed'), variant: 'error' });
+      addToast({ title: t('transactions.csvExportFailed'), description: errorText(exportError, t('transactions.csvExportFailed')), variant: 'error' });
     } finally {
       setIsCsvBusy(false);
     }
@@ -526,16 +512,13 @@ export function TransactionsManager() {
     try {
       const text = await file.text();
       setCsvText(text);
-      const response = await fetch('/api/transactions/import', {
+      const payload = await apiJson<{ data: CsvPreview }>('/api/transactions/import', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csv: text, action: 'preview' }),
+        body: { csv: text, action: 'preview' },
       });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.message ?? t('transactions.csvImportFailed'));
-      setCsvPreview(payload.data as CsvPreview);
+      setCsvPreview(payload.data);
     } catch (previewError) {
-      addToast({ title: t('transactions.csvImportFailed'), description: previewError instanceof Error ? previewError.message : t('transactions.csvImportFailed'), variant: 'error' });
+      addToast({ title: t('transactions.csvImportFailed'), description: errorText(previewError, t('transactions.csvImportFailed')), variant: 'error' });
     } finally {
       setIsCsvBusy(false);
     }
@@ -545,20 +528,17 @@ export function TransactionsManager() {
     if (!csvText || !csvPreview || csvPreview.invalid > 0 || isCsvBusy) return;
     setIsCsvBusy(true);
     try {
-      const response = await fetch('/api/transactions/import', {
+      const payload = await apiJson<{ data: CsvPreview }>('/api/transactions/import', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csv: csvText, action: 'commit' }),
+        body: { csv: csvText, action: 'commit' },
       });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.message ?? t('transactions.csvImportFailed'));
-      const result = payload.data as CsvPreview;
+      const result = payload.data;
       setCsvPreview(result);
       setCsvText('');
       addToast({ title: t('transactions.csvImportSuccessTitle'), description: t('transactions.csvImportedCount').replace('{count}', String(result.imported)) });
       await fetchTransactions({ reset: true });
     } catch (commitError) {
-      addToast({ title: t('transactions.csvImportFailed'), description: commitError instanceof Error ? commitError.message : t('transactions.csvImportFailed'), variant: 'error' });
+      addToast({ title: t('transactions.csvImportFailed'), description: errorText(commitError, t('transactions.csvImportFailed')), variant: 'error' });
     } finally {
       setIsCsvBusy(false);
     }
@@ -658,7 +638,15 @@ export function TransactionsManager() {
           </div>
         ) : null}
 
-        {isAddPanelOpen ? (
+        {isAddPanelOpen && hasLoadedLookups && accounts.length === 0 ? (
+          <div className={`${financeUi.emptyState} mt-3`}>
+            <p>{t('transactions.accountRequired')}</p>
+            <Link href={withLocale('/accounts')} className={`${financeUi.primaryButton} mt-3`}>
+              {t('firstSteps.action')}
+            </Link>
+          </div>
+        ) : null}
+        {isAddPanelOpen && accounts.length > 0 ? (
           <form className='mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-6' onSubmit={onCreate}>
             <div>
               <label className={financeUi.label}>{t('transactions.type')}</label>
@@ -727,6 +715,7 @@ export function TransactionsManager() {
               <input
                 type='number'
                 step='0.01'
+                min={type === 'adjustment' ? undefined : '0.01'}
                 className={financeUi.input}
                 value={amount}
                 onChange={(event) => {
@@ -761,8 +750,8 @@ export function TransactionsManager() {
               />
             </div>
             <div className='flex items-end'>
-              <button type='submit' className={`${financeUi.primaryButton} w-full`}>
-                {t('transactions.add')}
+              <button type='submit' className={`${financeUi.primaryButton} w-full`} disabled={isCreating}>
+                {isCreating ? t('common.saving') : t('transactions.add')}
               </button>
             </div>
             <div className='sm:col-span-2 xl:col-span-6'>

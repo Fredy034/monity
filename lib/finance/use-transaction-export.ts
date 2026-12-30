@@ -1,7 +1,7 @@
 import { exportTableToPDF, generateFilename } from '@/lib/finance/pdf-export';
-import { format } from 'date-fns';
-import { es as dateFnsLocaleEs } from 'date-fns/locale';
 import { useCallback } from 'react';
+
+import { formatDateOnly } from '@/lib/finance/dates';
 
 export interface TransactionExportOptions {
   transactions: Array<{
@@ -64,7 +64,7 @@ export function useTransactionExport() {
                     (tx) => `
                   <tr style="border-bottom: 1px solid #e2e8f0;">
                     <td style="padding: 8px; color: #0f172a;">
-                      ${format(new Date(tx.transaction_date), 'MMM dd, yyyy', { locale: locale === 'es' ? dateFnsLocaleEs : undefined })}
+                      ${formatDateOnly(tx.transaction_date, locale)}
                     </td>
                     <td style="padding: 8px; color: #0f172a;">
                       ${escapeHtml(accounts.get(tx.account_id)?.name || '-')}${tx.type === 'transfer' ? ` → ${escapeHtml(accounts.get(tx.transfer_account_id ?? '')?.name || '-')}` : ''}

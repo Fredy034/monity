@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { useCallback } from 'react';
 
-import { formatMonthLabel } from '@/lib/finance/dates';
+import { formatDateOnly, formatMonthLabel } from '@/lib/finance/dates';
 import { formatMoney } from '@/lib/finance/formatting';
 import { generateFilename } from '@/lib/finance/pdf-export';
 
@@ -136,7 +136,6 @@ export function useDashboardExport() {
     const contentWidth = pageWidth - margin * 2;
     const defaultCurrency = data.charts.selected_currency || data.accounts[0]?.currency || 'USD';
     const accountMap = new Map(data.accounts.map((account) => [account.id, account]));
-    const dateFormatter = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
     const generatedOn = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date());
     const selectedAccountLabel =
       data.charts.selected_account_id && data.charts.selected_account_id !== 'all'
@@ -380,7 +379,7 @@ export function useDashboardExport() {
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(8.3);
         setText(pdf, '#475569');
-        pdf.text(dateFormatter.format(new Date(transaction.transaction_date)), margin, y + 3.4);
+        pdf.text(formatDateOnly(transaction.transaction_date, locale), margin, y + 3.4);
         setText(pdf, '#0f172a');
         pdf.text(descriptionLines, margin + 38, y + 3.4);
         pdf.text(amountText, pageWidth - margin, y + 3.4, {

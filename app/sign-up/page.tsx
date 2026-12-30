@@ -25,7 +25,7 @@ export default async function SignUpPage() {
         <h2 className='text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-300'>
           {t('auth.signUp.cardTitle')}
         </h2>
-        <p className='mt-2 text-sm leading-6 text-slate-600 '>{t('auth.signUp.cardText')}</p>
+        <p className='mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400'>{t('auth.signUp.cardText')}</p>
       </div>
       <CredentialsForm
         mode='sign-up'

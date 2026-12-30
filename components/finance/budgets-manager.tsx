@@ -7,8 +7,10 @@ import { useFinancialPrivacy } from '@/components/finance/financial-privacy-prov
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
+import { apiJson, apiRequest } from '@/lib/api-client';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { useI18n } from '@/lib/i18n/client';
+import { usePendingAction } from '@/lib/use-pending-action';
 
 type Budget = {
   id: string;
@@ -32,7 +34,7 @@ function currentMonthStart() {
 }
 
 export function BudgetsManager() {
-  const { t, locale } = useI18n();
+  const { t, locale, errorText } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
   const [budgets, setBudgets] = useState<Budget[]>([]);
@@ -45,44 +47,45 @@ export function BudgetsManager() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Budget | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const { isPending: isDeleting, run: runDelete } = usePendingAction();
+  const { isPending: isSaving, run: runSave } = usePendingAction();
 
   const expenseCategories = useMemo(() => categories.filter((item) => item.type === 'expense'), [categories]);
+
+  const reportError = useCallback(
+    (reason: unknown, title: string, fallback: string) => {
+      const message = errorText(reason, fallback);
+      setError(message);
+      addToast({ title, description: message, variant: 'error' });
+    },
+    [addToast, errorText],
+  );
 
   const load = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [categoriesRes, budgetsRes, accountsRes] = await Promise.all([
-        fetch('/api/categories'),
-        fetch(`/api/budgets?periodMonth=${periodMonth}`),
-        fetch('/api/accounts'),
-      ]);
-
       const [categoriesPayload, budgetsPayload, accountsPayload] = await Promise.all([
-        categoriesRes.json(),
-        budgetsRes.json(),
-        accountsRes.json(),
+        apiJson<{ data?: Category[] }>('/api/categories'),
+        apiJson<{ data?: Budget[] }>(`/api/budgets?periodMonth=${periodMonth}`),
+        apiJson<{ data?: Account[] }>('/api/accounts'),
       ]);
 
-      if (!categoriesRes.ok || !budgetsRes.ok || !accountsRes.ok) {
-        const message = categoriesPayload.message ?? budgetsPayload.message ?? accountsPayload.message ?? t('budgets.loadFailed');
-        setError(message);
-        addToast({ title: t('budgets.loadErrorTitle'), description: message, variant: 'error' });
-        return;
-      }
-
-      const categoryData = categoriesPayload.data ?? [];
-      const accountData: Account[] = (accountsPayload.data ?? []).filter((item: Account) => item.is_active);
-      setCategories(categoryData);
+      const accountData = (accountsPayload.data ?? []).filter((item) => item.is_active);
+      setCategories(categoriesPayload.data ?? []);
       setBudgets(budgetsPayload.data ?? []);
       setAccounts(accountData);
-      if (accountData.length && !accountData.some((account) => account.currency === currency)) {
-        setCurrency(accountData[0].currency);
-      }
+      setCurrency((current) =>
+        accountData.length > 0 && !accountData.some((account) => account.currency === current)
+          ? accountData[0].currency
+          : current,
+      );
+      setError(null);
+    } catch (reason) {
+      reportError(reason, t('budgets.loadErrorTitle'), t('budgets.loadFailed'));
     } finally {
       setIsLoading(false);
     }
-  }, [addToast, currency, periodMonth, t]);
+  }, [periodMonth, reportError, t]);
 
   useEffect(() => {
     void load();
@@ -99,44 +102,39 @@ export function BudgetsManager() {
       return;
     }
 
-    const response = await fetch('/api/budgets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ categoryId: selectedCategoryId, periodMonth, limitAmount: Number(limitAmount), currency }),
-    });
-
-    const payload = await response.json();
-    if (!response.ok) {
-      const message = payload.message ?? t('budgets.saveFailed');
-      setError(message);
-      addToast({ title: t('budgets.saveErrorTitle'), description: message, variant: 'error' });
-      return;
-    }
-
-    addToast({ title: t('budgets.saveSuccessTitle'), description: t('budgets.saveSuccessText') });
-    await load();
-  }
-
-  async function onDeleteConfirm() {
-    if (!deleteTarget || isDeleting) return;
-
-    setIsDeleting(true);
-    try {
-      const response = await fetch(`/api/budgets/${deleteTarget.id}`, { method: 'DELETE' });
-      if (!response.ok) {
-        const payload = await response.json();
-        const message = payload.message ?? t('budgets.deleteFailed');
-        setError(message);
-        addToast({ title: t('budgets.deleteErrorTitle'), description: message, variant: 'error' });
+    await runSave(async () => {
+      try {
+        await apiRequest('/api/budgets', {
+          method: 'POST',
+          body: { categoryId: selectedCategoryId, periodMonth, limitAmount: Number(limitAmount), currency },
+        });
+      } catch (reason) {
+        reportError(reason, t('budgets.saveErrorTitle'), t('budgets.saveFailed'));
         return;
       }
 
+      addToast({ title: t('budgets.saveSuccessTitle'), description: t('budgets.saveSuccessText') });
+      await load();
+    });
+  }
+
+  async function onDeleteConfirm() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+
+    await runDelete(async () => {
+      try {
+        await apiRequest(`/api/budgets/${target.id}`, { method: 'DELETE' });
+      } catch (reason) {
+        reportError(reason, t('budgets.deleteErrorTitle'), t('budgets.deleteFailed'));
+        return;
+      }
+
+      setError(null);
       setDeleteTarget(null);
       addToast({ title: t('budgets.deleteSuccessTitle'), description: t('budgets.deleteSuccessText') });
       await load();
-    } finally {
-      setIsDeleting(false);
-    }
+    });
   }
 
   return (
@@ -188,8 +186,8 @@ export function BudgetsManager() {
           </StyledSelect>
         </div>
         <div className='flex items-end'>
-          <button type='submit' className={`${financeUi.primaryButton} w-full`}>
-            {t('budgets.save')}
+          <button type='submit' className={`${financeUi.primaryButton} w-full`} disabled={isSaving}>
+            {isSaving ? t('common.saving') : t('budgets.save')}
           </button>
         </div>
       </form>

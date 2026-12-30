@@ -7,9 +7,11 @@ import { useFinancialPrivacy } from '@/components/finance/financial-privacy-prov
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
+import { apiJson, apiRequest } from '@/lib/api-client';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { formatDateOnlyInTimeZone } from '@/lib/finance/recurring';
 import { useI18n } from '@/lib/i18n/client';
+import { usePendingAction } from '@/lib/use-pending-action';
 
 const DEFAULT_RECURRING_CURRENCIES = ['COP', 'EUR', 'USD'];
 
@@ -86,7 +88,7 @@ function todayDateOnly() {
 }
 
 export function RecurringExpensesManager() {
-  const { t, locale } = useI18n();
+  const { t, locale, errorText } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
 
@@ -116,9 +118,11 @@ export function RecurringExpensesManager() {
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editStartDate, setEditStartDate] = useState(todayDateOnly());
   const [editFrequency, setEditFrequency] = useState<RecurringExpense['frequency']>('monthly');
-  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const { isPending: isSavingEdit, run: runSaveEdit } = usePendingAction();
   const [deleteTarget, setDeleteTarget] = useState<RecurringExpense | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const { isPending: isDeleting, run: runDelete } = usePendingAction();
+  const { isPending: isCreating, run: runCreate } = usePendingAction();
+  const { isPending: isToggling, run: runToggle } = usePendingAction();
 
   const expenseCategories = useMemo(() => categories.filter((item) => item.type === 'expense'), [categories]);
   const currencyOptions = useMemo(
@@ -126,38 +130,35 @@ export function RecurringExpensesManager() {
     [accounts],
   );
 
+  const reportError = useCallback(
+    (reason: unknown, title: string, fallback: string) => {
+      const message = errorText(reason, fallback);
+      setError(message);
+      addToast({ title, description: message, variant: 'error' });
+    },
+    [addToast, errorText],
+  );
+
   const load = useCallback(async () => {
-    setError(null);
     setIsLoading(true);
 
     try {
-      const [accountsRes, categoriesRes, recurringRes] = await Promise.all([
-        fetch('/api/accounts'),
-        fetch('/api/categories'),
-        fetch('/api/recurring-expenses'),
-      ]);
-
       const [accountsPayload, categoriesPayload, recurringPayload] = await Promise.all([
-        accountsRes.json(),
-        categoriesRes.json(),
-        recurringRes.json(),
+        apiJson<{ data?: Account[] }>('/api/accounts'),
+        apiJson<{ data?: Category[] }>('/api/categories'),
+        apiJson<{ data?: RecurringExpense[] }>('/api/recurring-expenses'),
       ]);
 
-      if (!accountsRes.ok || !categoriesRes.ok || !recurringRes.ok) {
-        const message =
-          accountsPayload.message ?? categoriesPayload.message ?? recurringPayload.message ?? t('recurring.loadFailed');
-        setError(message);
-        addToast({ title: t('recurring.loadErrorTitle'), description: message, variant: 'error' });
-        return;
-      }
-
-      setAccounts((accountsPayload.data ?? []).filter((row: Account) => row.is_active));
+      setAccounts((accountsPayload.data ?? []).filter((row) => row.is_active));
       setCategories(categoriesPayload.data ?? []);
       setItems(recurringPayload.data ?? []);
+      setError(null);
+    } catch (reason) {
+      reportError(reason, t('recurring.loadErrorTitle'), t('recurring.loadFailed'));
     } finally {
       setIsLoading(false);
     }
-  }, [addToast, t]);
+  }, [reportError, t]);
 
   useEffect(() => {
     void load();
@@ -185,38 +186,36 @@ export function RecurringExpensesManager() {
       return;
     }
 
-    const response = await fetch('/api/recurring-expenses', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name,
-        amount: Number(amount),
-        currency: recurringCurrency,
-        accountId: selectedAccount,
-        categoryId: selectedCategory,
-        frequency,
-        startDate,
-        isActive: true,
-        timeZone: timezone,
-      }),
+    await runCreate(async () => {
+      try {
+        await apiRequest('/api/recurring-expenses', {
+          method: 'POST',
+          body: {
+            name,
+            amount: Number(amount),
+            currency: recurringCurrency,
+            accountId: selectedAccount,
+            categoryId: selectedCategory,
+            frequency,
+            startDate,
+            isActive: true,
+            timeZone: timezone,
+          },
+        });
+      } catch (reason) {
+        reportError(reason, t('recurring.createErrorTitle'), t('recurring.createFailed'));
+        return;
+      }
+
+      setName('');
+      setAmount('0');
+      setCurrency('');
+      setTimezone(getBrowserTimeZone());
+      setStartDate(todayDateOnly());
+      setFrequency('monthly');
+      addToast({ title: t('recurring.createSuccessTitle'), description: t('recurring.createSuccessText') });
+      await load();
     });
-
-    const payload = await response.json();
-    if (!response.ok) {
-      const message = payload.message ?? t('recurring.createFailed');
-      setError(message);
-      addToast({ title: t('recurring.createErrorTitle'), description: message, variant: 'error' });
-      return;
-    }
-
-    setName('');
-    setAmount('0');
-    setCurrency('');
-    setTimezone(getBrowserTimeZone());
-    setStartDate(todayDateOnly());
-    setFrequency('monthly');
-    addToast({ title: t('recurring.createSuccessTitle'), description: t('recurring.createSuccessText') });
-    await load();
   }
 
   function beginEdit(item: RecurringExpense) {
@@ -233,31 +232,27 @@ export function RecurringExpensesManager() {
   }
 
   async function onToggleActive(item: RecurringExpense) {
-    const response = await fetch(`/api/recurring-expenses/${item.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isActive: !item.is_active, timeZone: getBrowserTimeZone() }),
-    });
+    await runToggle(async () => {
+      try {
+        await apiRequest(`/api/recurring-expenses/${item.id}`, {
+          method: 'PATCH',
+          body: { isActive: !item.is_active, timeZone: getBrowserTimeZone() },
+        });
+      } catch (reason) {
+        reportError(reason, t('recurring.updateErrorTitle'), t('recurring.updateFailed'));
+        return;
+      }
 
-    const payload = await response.json();
-    if (!response.ok) {
-      const message = payload.message ?? t('recurring.updateFailed');
-      setError(message);
-      addToast({ title: t('recurring.updateErrorTitle'), description: message, variant: 'error' });
-      return;
-    }
-
-    addToast({
-      title: item.is_active ? t('recurring.pauseSuccessTitle') : t('recurring.resumeSuccessTitle'),
-      description: item.is_active ? t('recurring.pauseSuccessText') : t('recurring.resumeSuccessText'),
+      addToast({
+        title: item.is_active ? t('recurring.pauseSuccessTitle') : t('recurring.resumeSuccessTitle'),
+        description: item.is_active ? t('recurring.pauseSuccessText') : t('recurring.resumeSuccessText'),
+      });
+      await load();
     });
-    await load();
   }
 
   async function onSaveEdit(item: RecurringExpense) {
-    setIsSavingEdit(true);
-
-    try {
+    await runSaveEdit(async () => {
       const body: Record<string, unknown> = {
         name: editName,
         currency: editCurrency,
@@ -276,51 +271,36 @@ export function RecurringExpensesManager() {
         body.amountEffectiveFrom = editAmountEffectiveFrom;
       }
 
-      const response = await fetch(`/api/recurring-expenses/${item.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        const message = payload.message ?? t('recurring.updateFailed');
-        setError(message);
-        addToast({ title: t('recurring.updateErrorTitle'), description: message, variant: 'error' });
+      try {
+        await apiRequest(`/api/recurring-expenses/${item.id}`, { method: 'PATCH', body });
+      } catch (reason) {
+        reportError(reason, t('recurring.updateErrorTitle'), t('recurring.updateFailed'));
         return;
       }
 
       addToast({ title: t('recurring.updateSuccessTitle'), description: t('recurring.updateSuccessText') });
       setEditingId(null);
       await load();
-    } finally {
-      setIsSavingEdit(false);
-    }
+    });
   }
 
   async function onDeleteConfirm() {
-    if (!deleteTarget || isDeleting) return;
+    if (!deleteTarget) return;
+    const target = deleteTarget;
 
-    setIsDeleting(true);
-    try {
-      const response = await fetch(`/api/recurring-expenses/${deleteTarget.id}`, {
-        method: 'DELETE',
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        const message = payload.message ?? t('recurring.deleteFailed');
-        setError(message);
-        addToast({ title: t('recurring.deleteErrorTitle'), description: message, variant: 'error' });
+    await runDelete(async () => {
+      try {
+        await apiRequest(`/api/recurring-expenses/${target.id}`, { method: 'DELETE' });
+      } catch (reason) {
+        reportError(reason, t('recurring.deleteErrorTitle'), t('recurring.deleteFailed'));
         return;
       }
 
+      setError(null);
       setDeleteTarget(null);
       addToast({ title: t('recurring.deleteSuccessTitle'), description: t('recurring.deleteSuccessText') });
       await load();
-    } finally {
-      setIsDeleting(false);
-    }
+    });
   }
 
   return (
@@ -420,8 +400,8 @@ export function RecurringExpensesManager() {
           </StyledSelect>
         </div>
         <div className='flex items-end sm:col-span-2 xl:col-span-3'>
-          <button type='submit' className={`${financeUi.primaryButton} w-full sm:w-auto`}>
-            {t('recurring.add')}
+          <button type='submit' className={`${financeUi.primaryButton} w-full sm:w-auto`} disabled={isCreating}>
+            {isCreating ? t('common.saving') : t('recurring.add')}
           </button>
         </div>
       </form>
@@ -497,6 +477,7 @@ export function RecurringExpensesManager() {
                   type='button'
                   className={item.is_active ? financeUi.dangerButton : financeUi.secondaryButton}
                   onClick={() => onToggleActive(item)}
+                  disabled={isToggling}
                 >
                   {item.is_active ? t('recurring.pause') : t('recurring.resume')}
                 </button>

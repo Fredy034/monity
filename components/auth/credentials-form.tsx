@@ -6,7 +6,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
 
+import { apiJson, ApiError } from '@/lib/api-client';
 import { useI18n } from '@/lib/i18n/client';
+import { safeNextPath } from '@/lib/safe-next-path';
 import Image from 'next/image';
 
 type Props = {
@@ -18,46 +20,38 @@ type Props = {
   showName?: boolean;
 };
 
-async function startGoogleOAuth(setError: (value: string | null) => void, fallbackError: string) {
-  setError(null);
-
-  try {
-    const response = await fetch('/api/auth/oauth/google/start', {
-      method: 'GET',
-      cache: 'no-store',
-    });
-
-    const payload = (await response.json()) as {
-      url?: string;
-      message?: string;
-      error?: string;
-    };
-
-    if (!response.ok || !payload.url) {
-      setError(payload.message ?? payload.error ?? fallbackError);
-      return false;
-    }
-
-    window.location.assign(payload.url);
-    return true;
-  } catch {
-    setError(fallbackError);
-    return false;
-  }
-}
-
 export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, footerLabel, showName = false }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { t, withLocale } = useI18n();
-  const next = searchParams.get('next') ?? withLocale('/dashboard');
+  const { t, withLocale, errorText } = useI18n();
+  const next = safeNextPath(searchParams.get('next'), '/dashboard');
+  const callbackError = searchParams.get('error');
   const initialEmail = searchParams.get('email') ?? '';
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    callbackError ? errorText({ code: callbackError }, t('auth.form.authFailed')) : null,
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+
+  const verifyPath = withLocale(
+    `/verify-email?email=${encodeURIComponent(email.trim())}&next=${encodeURIComponent(next)}`,
+  );
+
+  async function handleGoogle() {
+    setError(null);
+    setIsGoogleSubmitting(true);
+    try {
+      const payload = await apiJson<{ url?: string }>('/api/auth/oauth/google/start', { cache: 'no-store' });
+      if (!payload.url) throw new Error('Missing Google sign-in URL.');
+      window.location.assign(payload.url);
+    } catch (reason) {
+      setError(errorText(reason, t('auth.form.oauthStartFailed')));
+      setIsGoogleSubmitting(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,39 +59,24 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
     setIsSubmitting(true);
 
     try {
-      const response = await fetch(endpoint, {
+      const payload = await apiJson<{ requiresVerification?: boolean }>(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email,
-          password,
-          ...(showName ? { name } : {}),
-        }),
+        body: { email, password, ...(showName ? { name } : {}) },
       });
 
-      const payload = (await response.json()) as {
-        message?: string;
-        nextStep?: string;
-        requiresVerification?: boolean;
-        user?: { email?: string } | null;
-        error?: string;
-      };
-
-      if (!response.ok) {
-        setError(payload.message ?? payload.error ?? t('auth.form.authFailed'));
-        return;
-      }
-
       if (mode === 'sign-up' && payload.requiresVerification) {
-        router.replace(withLocale(`/verify-email?email=${encodeURIComponent(email)}`));
+        router.replace(verifyPath);
         return;
       }
 
-      const nextStep = payload.nextStep ?? next;
-      router.replace(nextStep.startsWith('/') ? withLocale(nextStep) : nextStep);
+      router.replace(withLocale(next));
       router.refresh();
-    } catch {
-      setError(t('auth.form.genericError'));
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.code === 'email_not_confirmed') {
+        router.push(verifyPath);
+        return;
+      }
+      setError(errorText(reason, t('auth.form.authFailed')));
     } finally {
       setIsSubmitting(false);
     }
@@ -156,7 +135,10 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
       </div>
 
       {error ? (
-        <p className='rounded-2xl border border-rose-200 dark:border-rose-900/50 dark:bg-rose-950/20 dark:text-rose-400 bg-rose-50 px-4 py-3 text-sm text-rose-700'>
+        <p
+          role='alert'
+          className='rounded-2xl border border-rose-200 dark:border-rose-900/50 dark:bg-rose-950/20 dark:text-rose-400 bg-rose-50 px-4 py-3 text-sm text-rose-700'
+        >
           {error}
         </p>
       ) : null}
@@ -182,13 +164,7 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
       <button
         type='button'
         disabled={isGoogleSubmitting}
-        onClick={async () => {
-          setIsGoogleSubmitting(true);
-          const started = await startGoogleOAuth(setError, t('auth.form.oauthStartFailed'));
-          if (!started) {
-            setIsGoogleSubmitting(false);
-          }
-        }}
+        onClick={handleGoogle}
         className='inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/30 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800/50 bg-white px-5 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-slate-300 hover:bg-slate-50'
       >
         {isGoogleSubmitting ? (
@@ -207,7 +183,7 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
       <div className='flex items-center justify-between text-sm text-slate-600 dark:text-slate-400'>
         <Link
           className='font-medium text-slate-900 dark:text-slate-50 underline decoration-slate-300 dark:decoration-slate-700 underline-offset-4'
-          href={footerHref.startsWith('/') ? withLocale(footerHref) : footerHref}
+          href={next === '/dashboard' ? footerHref : `${footerHref}?next=${encodeURIComponent(next)}`}
         >
           {footerLabel}
         </Link>
