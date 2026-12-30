@@ -1,7 +1,7 @@
 import type { UserSchema } from './client';
 
 import { createServerInsForgeClient } from './client';
-import { isUserProfileActive, synchronizeUserProfile } from './session-policy';
+import { type ProfileSyncClient, isUserProfileActive, synchronizeUserProfile } from './session-policy';
 
 export const AUTH_ACCESS_COOKIE = 'monity_access_token';
 export const AUTH_REFRESH_COOKIE = 'monity_refresh_token';
@@ -166,6 +166,11 @@ export async function upsertUserProfile(session: {
     updated_at: now,
   };
 
-  const profile = await synchronizeUserProfile(client, session.user.id, profileFields);
+  const profile = await synchronizeUserProfile(
+    // The generated query types are too deep for TypeScript to compare with this smaller interface.
+    client as unknown as ProfileSyncClient,
+    session.user.id,
+    profileFields,
+  );
   return profile as UserProfileRow | null;
 }
