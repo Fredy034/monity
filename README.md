@@ -42,7 +42,11 @@ Monity is a secure personal finance tracker built with Next.js and Supabase.
   - separate account, category and type filters
   - date range filters
   - amount range filters
-- Transaction editing moved to a full-screen centered modal with editable category, amount, date, and description.
+- Dialogs use the native `<dialog>` element: focus stays inside, Escape closes them and focus returns to the button that opened them. Transaction editing opens in one with editable category, amount, date, and description.
+- Reminders open from a bell with a counter in the header. Each budget shows only its highest threshold.
+- The dashboard shows totals, budgets and recent transactions before the charts. Every trend, bar and balance chart can also be read as a table.
+- Built-in categories are stored in English and shown in the active language. CSV import accepts the English and the Spanish name.
+- Colours come from the semantic tokens in `app/globals.css`, with light and dark values.
 - Custom category editing added through a modal (name and color only; type remains read-only).
 - Money values are now formatted with locale-aware currency formatting for improved clarity.
 - Language switcher and mobile finance interactions were refined for better usability.
@@ -156,7 +160,6 @@ components/
     verification-form.tsx
   finance/
     accounts-manager.tsx
-    action-button.tsx
     budgets-manager.tsx
     categories-manager.tsx
     dashboard-charts.tsx
@@ -173,12 +176,14 @@ components/
     sidebar-account-section.tsx
     styled-select.tsx
     transactions-manager.tsx
-    ui-dark.ts
     ui.ts
   i18n/
     language-switcher.tsx
     theme-toggle.tsx
   ui/
+    button.tsx
+    dialog.tsx
+    field.tsx
     toast-provider.tsx
 
 insforge/
@@ -216,6 +221,7 @@ lib/
     validation.ts
   i18n/
     api-errors.ts
+    category-names.ts
     client.ts
     config.ts
     index.ts
@@ -232,6 +238,7 @@ lib/
     session.ts
   theme/
     theme-provider.tsx
+    theme-script.ts
 
 public/
   file.svg
