@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { apiJson, apiRequest } from '@/lib/api-client';
 import { useI18n } from '@/lib/i18n/client';
 import type { FinanceReminder, FinanceReminderSettings } from '@/lib/finance/reminders';
 import { formatMoney } from '@/lib/finance/formatting';
@@ -12,7 +13,7 @@ import { displayFinancialValue } from '@/lib/finance/formatting';
 const defaultSettings: FinanceReminderSettings = { recurring_enabled: true, recurring_lead_days: 3, budget_enabled: true, budget_thresholds: [80, 100] };
 
 export function FinanceReminders() {
-  const { t, locale } = useI18n();
+  const { t, locale, errorText } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
   const [settings, setSettings] = useState(defaultSettings);
   const [reminders, setReminders] = useState<FinanceReminder[]>([]);
@@ -20,32 +21,41 @@ export function FinanceReminders() {
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const response = await fetch('/api/reminders', { cache: 'no-store' });
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.message ?? t('reminders.loadFailed'));
+    const payload = await apiJson<{ settings?: FinanceReminderSettings; data?: FinanceReminder[] }>('/api/reminders', {
+      cache: 'no-store',
+    });
     setSettings(payload.settings ?? defaultSettings);
     setReminders(payload.data ?? []);
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void load().catch((reason) => setError(reason instanceof Error ? reason.message : t('reminders.loadFailed')));
+      void load().catch((reason) => setError(errorText(reason, t('reminders.loadFailed'))));
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [load, t]);
+  }, [errorText, load, t]);
 
   async function save(next: FinanceReminderSettings) {
+    const previous = settings;
     setSettings(next);
     setError('');
-    const response = await fetch('/api/reminders/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
-    const payload = await response.json();
-    if (!response.ok) { setError(payload.message ?? t('reminders.saveFailed')); return; }
-    await load();
+    try {
+      await apiRequest('/api/reminders/settings', { method: 'PUT', body: next });
+    } catch (reason) {
+      setSettings(previous);
+      setError(errorText(reason, t('reminders.saveFailed')));
+      return;
+    }
+    await load().catch((reason) => setError(errorText(reason, t('reminders.loadFailed'))));
   }
 
   async function dismiss(key: string) {
-    const response = await fetch(`/api/reminders/${encodeURIComponent(key)}/dismiss`, { method: 'POST' });
-    if (!response.ok) { setError(t('reminders.dismissFailed')); return; }
+    try {
+      await apiRequest(`/api/reminders/${encodeURIComponent(key)}/dismiss`, { method: 'POST' });
+    } catch (reason) {
+      setError(errorText(reason, t('reminders.dismissFailed')));
+      return;
+    }
     setReminders((current) => current.filter((reminder) => reminder.key !== key));
   }
 

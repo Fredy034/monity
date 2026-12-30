@@ -162,12 +162,14 @@ components/
     dashboard-charts.tsx
     dashboard-overview.tsx
     finance-shell.tsx
+    first-steps.tsx
     financial-privacy-provider.tsx
     finance-reminders.tsx
     period-navigator.tsx
     smart-insights.tsx
     profile-settings-form.tsx
     recurring-expenses-manager.tsx
+    session-expired-notice.tsx
     sidebar-account-section.tsx
     styled-select.tsx
     transactions-manager.tsx
@@ -191,6 +193,9 @@ insforge/
     008_balance_adjustments.sql
 
 lib/
+  api-client.ts
+  safe-next-path.ts
+  use-pending-action.ts
   finance/
     ai-insights.ts
     dashboard-analytics.ts
@@ -210,6 +215,7 @@ lib/
     use-transaction-export.ts
     validation.ts
   i18n/
+    api-errors.ts
     client.ts
     config.ts
     index.ts

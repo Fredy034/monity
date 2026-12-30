@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition } from 'react';
 
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
+import { apiJson } from '@/lib/api-client';
 import { useI18n } from '@/lib/i18n/client';
 import Image from 'next/image';
 
@@ -26,7 +27,7 @@ function getInitials(name: string, fallbackEmail: string) {
 export function ProfileSettingsForm({ initialDisplayName, initialEmail, avatarUrl = null }: ProfileSettingsFormProps) {
   const router = useRouter();
   const { addToast } = useToast();
-  const { t } = useI18n();
+  const { t, errorText } = useI18n();
   const [isPending, startTransition] = useTransition();
   const [displayName, setDisplayName] = useState(initialDisplayName);
 
@@ -49,18 +50,13 @@ export function ProfileSettingsForm({ initialDisplayName, initialEmail, avatarUr
     }
 
     startTransition(async () => {
-      const response = await fetch('/api/user/me', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: trimmed }),
-      });
-
-      const payload = (await response.json()) as { message?: string; profile?: { display_name?: string | null } };
-
-      if (!response.ok) {
+      let payload: { profile?: { display_name?: string | null } };
+      try {
+        payload = await apiJson('/api/user/me', { method: 'PATCH', body: { displayName: trimmed } });
+      } catch (reason) {
         addToast({
           title: t('profile.updateFailedTitle'),
-          description: payload.message ?? t('profile.updateFailedText'),
+          description: errorText(reason, t('profile.updateFailedText')),
           variant: 'error',
         });
         return;

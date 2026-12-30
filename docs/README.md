@@ -257,11 +257,17 @@ E[Sesión] -->|Perfil activo| F[Dashboard]
 
 ### Correo y renovación
 
-[Registro](../app/sign-up/page.tsx) → [register](../app/api/auth/register/route.ts) → signUp. Si Supabase devuelve sesión, se abre el panel. Si requiere confirmación, [VerificationForm](../components/auth/verification-form.tsx) envía correo y código de un solo uso a [verify-email](../app/api/auth/verify-email/route.ts). El adaptador usa verifyOtp. [resend-verification](../app/api/auth/resend-verification/route.ts) solicita otro mensaje. Configura el envío de correo en Supabase y la plantilla de alta con {{ .Token }}.
+[Registro](../app/sign-up/page.tsx) → [register](../app/api/auth/register/route.ts) → signUp. Si Supabase devuelve sesión, se abre el panel. Si requiere confirmación, [VerificationForm](../components/auth/verification-form.tsx) envía correo y código de un solo uso a [verify-email](../app/api/auth/verify-email/route.ts). El adaptador usa verifyOtp. [resend-verification](../app/api/auth/resend-verification/route.ts) solicita otro mensaje desde el botón Reenviar código, que espera 60 segundos entre envíos. Tras entrar, [safeNextPath](../lib/safe-next-path.ts) devuelve a la página pedida solo si es una ruta de Monity. Configura el envío de correo en Supabase y la plantilla de alta con {{ .Token }}.
 
 [login](../app/api/auth/login/route.ts) usa contraseña. [cookies.ts](../lib/insforge/cookies.ts) guarda pequeños valores que el navegador devuelve al servidor. HttpOnly impide leerlos desde JavaScript, SameSite=Lax limita el envío entre sitios y Secure exige HTTPS en producción. Los plazos del navegador son 10 minutos para monity_oauth_code_verifier, un día para monity_access_token y 30 días para monity_refresh_token. Supabase determina la validez real de los tokens.
 
-[getResolvedSession](../lib/insforge/session.ts) comprueba la identidad con getCurrentUser y exige un perfil activo. Si falla el acceso y hay token de renovación, intenta refreshSession. [getApiSessionContext](../lib/insforge/route-session.ts) responde 401 sin sesión y withSessionCookies escribe las cookies en la respuesta. También existe [POST refresh](../app/api/auth/refresh/route.ts). [logout](../app/api/auth/logout/route.ts) invoca signOut y limpia las cookies. La [página protegida](../app/dashboard/page.tsx) redirige al acceso si falta sesión.
+[getResolvedSession](../lib/insforge/session.ts) comprueba la identidad con getCurrentUser y exige un perfil activo. Si falla el acceso y hay token de renovación, intenta refreshSession. [getApiSessionContext](../lib/insforge/route-session.ts) responde 401 sin sesión y withSessionCookies escribe las cookies en la respuesta. También existe [POST refresh](../app/api/auth/refresh/route.ts). [logout](../app/api/auth/logout/route.ts) invoca signOut y limpia las cookies. La [página protegida](../app/dashboard/page.tsx) redirige al acceso si falta sesión. Si la sesión termina con la página abierta, [SessionExpiredNotice](../components/finance/session-expired-notice.tsx) lo avisa sin borrar lo escrito.
+
+En el primer acceso, [synchronizeUserProfile](../lib/insforge/session-policy.ts) inserta el perfil y lo lee en otra consulta. La política de lectura de [006](../insforge/migrations/006_security_remediations.sql) rechaza una inserción que devuelva la fila en la misma instrucción.
+
+### Llamadas desde las pantallas
+
+Los componentes llaman a la API con [apiJson y apiRequest](../lib/api-client.ts), que convierten cualquier fallo en ApiError. [api-errors.ts](../lib/i18n/api-errors.ts) traduce los códigos sobre los que la persona puede actuar. Los demás usan el mensaje de la pantalla y nunca el texto del servidor. Al añadir un mensaje en [validation.ts](../lib/finance/validation.ts), añade su traducción. Una prueba lo exige. [usePendingAction](../lib/use-pending-action.ts) evita envíos duplicados.
 
 ## Finanzas
 
@@ -286,7 +292,7 @@ C[transactions] -->|Mes y categoría| F[Dashboard]
 
 ### Saldos y transferencias
 
-Los [cálculos de cuentas](../app/api/accounts/route.ts) y [panel](../app/api/dashboard/route.ts) suman saldo inicial + ingresos − gastos + ajustes con signo − transferencias enviadas + transferencias recibidas. Redondean el resultado a dos decimales. Ambos consultan el historial sin límite de fecha explícito. Una operación futura puede entrar en el saldo actual aunque el informe mensual la excluya. El gráfico de evolución usa fechas.
+Los [cálculos de cuentas](../app/api/accounts/route.ts) y [panel](../app/api/dashboard/route.ts) suman saldo inicial + ingresos − gastos + ajustes con signo − transferencias enviadas + transferencias recibidas. Redondean el resultado a dos decimales. Ambos consultan el historial sin límite de fecha explícito. Una operación futura puede entrar en el saldo actual aunque el informe mensual la excluya. El gráfico de evolución suma cada movimiento una vez, por lo que el último mes coincide con el saldo salvo que haya movimientos en años posteriores. Las fechas por defecto de los formularios del panel y de transacciones son las del dispositivo.
 
 Una transferencia es una sola fila. Enviar 100 EUR y recibir 110 USD resta amount de account_id y suma transfer_amount a transfer_account_id. [POST](../app/api/transactions/route.ts) guarda ambas monedas y exchange_rate de 1,1, calculado como recibido dividido por enviado a ocho decimales. En la misma moneda exige importes iguales. El usuario indica cuánto recibió.
 
@@ -368,7 +374,7 @@ pnpm start
 ```
 <!-- /commands:build -->
 
-El [script de pruebas](../package.json) usa Node con eliminación experimental de tipos de TypeScript. Cubre [sesión](../tests/finance/session-security.test.ts), [períodos](../tests/finance/period.test.ts), [fechas](../tests/finance/transaction-period.test.ts), [paginación](../tests/finance/transaction-pagination.test.ts), [métricas](../tests/finance/dashboard-analytics.test.ts), [recomendaciones](../tests/finance/insights.test.ts) y [datos para IA](../tests/finance/ai-insights.test.ts). Estos casos prueban lógica aislada. La autenticación real, las políticas de Supabase, las transferencias y la agenda requieren las comprobaciones de publicación.
+El [script de pruebas](../package.json) usa Node con eliminación experimental de tipos de TypeScript. Cubre [sesión](../tests/finance/session-security.test.ts), [períodos](../tests/finance/period.test.ts), [fechas](../tests/finance/transaction-period.test.ts), [paginación](../tests/finance/transaction-pagination.test.ts), [métricas](../tests/finance/dashboard-analytics.test.ts), [recomendaciones](../tests/finance/insights.test.ts), [datos para IA](../tests/finance/ai-insights.test.ts), [fechas locales](../tests/finance/dates.test.ts), [errores traducidos](../tests/finance/api-errors.test.ts) y [destino tras el acceso](../tests/finance/safe-next-path.test.ts). Estos casos prueban lógica aislada. La autenticación real, las políticas de Supabase, las transferencias y la agenda requieren las comprobaciones de publicación.
 
 ### Migraciones y publicación
 

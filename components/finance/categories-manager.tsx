@@ -8,7 +8,9 @@ import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog'
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
 import { useToast } from '@/components/ui/toast-provider';
+import { apiJson, apiRequest } from '@/lib/api-client';
 import { useI18n } from '@/lib/i18n/client';
+import { usePendingAction } from '@/lib/use-pending-action';
 
 type Category = {
   id: string;
@@ -19,7 +21,7 @@ type Category = {
 };
 
 export function CategoriesManager() {
-  const { t } = useI18n();
+  const { t, errorText } = useI18n();
   const { addToast } = useToast();
   const [categories, setCategories] = useState<Category[]>([]);
   const [name, setName] = useState('');
@@ -30,26 +32,33 @@ export function CategoriesManager() {
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [editingName, setEditingName] = useState('');
   const [editingColor, setEditingColor] = useState('#64748B');
-  const [isUpdating, setIsUpdating] = useState(false);
+  const { isPending: isUpdating, run: runUpdate } = usePendingAction();
   const [isModalHostReady, setIsModalHostReady] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const { isPending: isDeleting, run: runDelete } = usePendingAction();
+  const { isPending: isCreating, run: runCreate } = usePendingAction();
+
+  const reportError = useCallback(
+    (reason: unknown, title: string, fallback: string) => {
+      const message = errorText(reason, fallback);
+      setError(message);
+      addToast({ title, description: message, variant: 'error' });
+    },
+    [addToast, errorText],
+  );
 
   const load = useCallback(async () => {
     setIsLoading(true);
-    const response = await fetch('/api/categories');
-    const payload = await response.json();
-    if (!response.ok) {
-      const message = payload.message ?? t('categories.loadFailed');
-      setError(message);
-      addToast({ title: t('categories.loadErrorTitle'), description: message, variant: 'error' });
+    try {
+      const payload = await apiJson<{ data?: Category[] }>('/api/categories');
+      setCategories(payload.data ?? []);
+      setError(null);
+    } catch (reason) {
+      reportError(reason, t('categories.loadErrorTitle'), t('categories.loadFailed'));
+    } finally {
       setIsLoading(false);
-      return;
     }
-
-    setCategories(payload.data ?? []);
-    setIsLoading(false);
-  }, [addToast, t]);
+  }, [reportError, t]);
 
   useEffect(() => {
     void load();
@@ -61,47 +70,38 @@ export function CategoriesManager() {
 
   async function onCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
 
-    const response = await fetch('/api/categories', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, type, color }),
-    });
-
-    const payload = await response.json();
-    if (!response.ok) {
-      const message = payload.message ?? t('categories.createFailed');
-      setError(message);
-      addToast({ title: t('categories.createErrorTitle'), description: message, variant: 'error' });
-      return;
-    }
-
-    setName('');
-    addToast({ title: t('categories.createSuccessTitle'), description: t('categories.createSuccessText') });
-    await load();
-  }
-
-  async function onDeleteConfirm() {
-    if (!deleteTarget || isDeleting) return;
-
-    setIsDeleting(true);
-    try {
-      const response = await fetch(`/api/categories/${deleteTarget.id}`, { method: 'DELETE' });
-      if (!response.ok) {
-        const payload = await response.json();
-        const message = payload.message ?? t('categories.deleteFailed');
-        setError(message);
-        addToast({ title: t('categories.deleteErrorTitle'), description: message, variant: 'error' });
+    await runCreate(async () => {
+      try {
+        await apiRequest('/api/categories', { method: 'POST', body: { name, type, color } });
+      } catch (reason) {
+        reportError(reason, t('categories.createErrorTitle'), t('categories.createFailed'));
         return;
       }
 
+      setName('');
+      addToast({ title: t('categories.createSuccessTitle'), description: t('categories.createSuccessText') });
+      await load();
+    });
+  }
+
+  async function onDeleteConfirm() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+
+    await runDelete(async () => {
+      try {
+        await apiRequest(`/api/categories/${target.id}`, { method: 'DELETE' });
+      } catch (reason) {
+        reportError(reason, t('categories.deleteErrorTitle'), t('categories.deleteFailed'));
+        return;
+      }
+
+      setError(null);
       setDeleteTarget(null);
       addToast({ title: t('categories.deleteSuccessTitle'), description: t('categories.deleteSuccessText') });
       await load();
-    } finally {
-      setIsDeleting(false);
-    }
+    });
   }
 
   function startEdit(category: Category) {
@@ -119,33 +119,23 @@ export function CategoriesManager() {
   async function onUpdate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editingCategory) return;
+    const target = editingCategory;
 
-    setIsUpdating(true);
-    try {
-      const response = await fetch(`/api/categories/${editingCategory.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: editingName,
-          color: editingColor,
-          type: editingCategory.type,
-        }),
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        const message = payload.message ?? t('categories.updateFailed');
-        setError(message);
-        addToast({ title: t('categories.updateErrorTitle'), description: message, variant: 'error' });
+    await runUpdate(async () => {
+      try {
+        await apiRequest(`/api/categories/${target.id}`, {
+          method: 'PATCH',
+          body: { name: editingName, color: editingColor, type: target.type },
+        });
+      } catch (reason) {
+        reportError(reason, t('categories.updateErrorTitle'), t('categories.updateFailed'));
         return;
       }
 
       addToast({ title: t('categories.updateSuccessTitle'), description: t('categories.updateSuccessText') });
       cancelEdit();
       await load();
-    } finally {
-      setIsUpdating(false);
-    }
+    });
   }
 
   return (
@@ -178,8 +168,8 @@ export function CategoriesManager() {
           />
         </div>
         <div className='flex items-end'>
-          <button type='submit' className={`${financeUi.primaryButton} w-full`}>
-            {t('categories.add')}
+          <button type='submit' className={`${financeUi.primaryButton} w-full`} disabled={isCreating}>
+            {isCreating ? t('common.saving') : t('categories.add')}
           </button>
         </div>
       </form>
@@ -292,7 +282,7 @@ export function CategoriesManager() {
                       {t('common.cancel')}
                     </ActionButton>
                     <ActionButton type='submit' variant='primary' disabled={isUpdating}>
-                      {isUpdating ? t('common.loading') : t('common.save')}
+                      {isUpdating ? t('common.saving') : t('common.save')}
                     </ActionButton>
                   </div>
                 </form>

@@ -2,6 +2,8 @@
 
 Fecha: 29 de diciembre de 2026. Versión revisada: commit `85ff835`. Es un diagnóstico: no se modificó código de la aplicación.
 
+La tabla describe la versión revisada. Avance de las correcciones: el primer bloque resuelve F-01 a F-03, F-05 a F-10, F-15, F-22 y F-26 a F-30, y la parte de F-43 que unifica las llamadas a la API. El resto sigue pendiente.
+
 ## Resumen
 
 Monity tiene una base visual limpia y una lógica financiera más completa que la de una app personal típica. El problema principal no es estético. Quien llega por primera vez encuentra errores antes de ver el producto, y varias cifras o fechas mostradas son incorrectas. Conviene arreglar eso antes de rediseñar.

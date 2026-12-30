@@ -28,7 +28,7 @@ export function AuthShell({
       </div>
 
       <div className='mx-auto flex w-full max-w-6xl flex-1 items-center'>
-        <div className='grid w-full gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16'>
+        <div className='grid w-full gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16'>
           <section className='flex flex-col justify-center'>
             <Image
               src='/monity-logo_black.png'
@@ -36,18 +36,18 @@ export function AuthShell({
               width={232}
               height={32}
               priority
-              className='mb-5 h-auto w-44 sm:w-52'
+              className='mb-5 h-auto w-44 dark:brightness-0 dark:invert sm:w-52'
             />
-            <p className='mb-4 inline-flex w-fit rounded-full border border-slate-200 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400 bg-white/80 px-4 py-1 text-xs font-semibold uppercase tracking-[0.24em] text-slate-500 shadow-sm backdrop-blur'>
+            <p className='mb-4 hidden w-fit lg:inline-flex rounded-full border border-slate-200 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400 bg-white/80 px-4 py-1 text-xs font-semibold uppercase tracking-[0.24em] text-slate-500 shadow-sm backdrop-blur'>
               {eyebrow}
             </p>
-            <h1 className='max-w-2xl text-3xl font-semibold tracking-tight text-slate-950 dark:text-slate-50 sm:text-5xl lg:text-6xl'>
+            <h1 className='max-w-2xl text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-50 sm:text-5xl lg:text-6xl'>
               {title}
             </h1>
-            <p className='mt-5 max-w-xl text-base leading-7 text-slate-600 dark:text-slate-400 sm:mt-6 sm:text-lg sm:leading-8'>
+            <p className='mt-6 hidden max-w-xl text-lg leading-8 text-slate-600 dark:text-slate-400 lg:block'>
               {description}
             </p>
-            <div className='mt-8 grid max-w-xl gap-4 text-sm text-slate-600 dark:text-slate-400 sm:mt-10 sm:grid-cols-3'>
+            <div className='mt-10 hidden max-w-xl grid-cols-3 gap-4 text-sm text-slate-600 dark:text-slate-400 lg:grid'>
               <div className='rounded-2xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/30 bg-white/70 p-4 shadow-sm backdrop-blur'>
                 <p className='font-semibold text-slate-900 dark:text-slate-50'>{t('auth.shell.trackTitle')}</p>
                 <p className='mt-1'>{t('auth.shell.trackText')}</p>

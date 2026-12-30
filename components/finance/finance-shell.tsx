@@ -9,6 +9,7 @@ import { useState } from 'react';
 
 import { SidebarAccountSection } from '@/components/finance/sidebar-account-section';
 import { FinanceReminders } from '@/components/finance/finance-reminders';
+import { SessionExpiredNotice } from '@/components/finance/session-expired-notice';
 import { financeUi } from '@/components/finance/ui';
 import { LanguageSwitcher } from '@/components/i18n/language-switcher';
 import { ThemeToggle } from '@/components/i18n/theme-toggle';
@@ -128,6 +129,7 @@ export function FinanceShell({
             </div>
           </header>
 
+          <SessionExpiredNotice />
           <FinanceReminders />
 
           {children}

@@ -25,7 +25,7 @@ export default async function VerifyEmailPage() {
         <h2 className='text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-300'>
           {t('auth.verify.cardTitle')}
         </h2>
-        <p className='mt-2 text-sm leading-6 text-slate-600 '>{t('auth.verify.cardText')}</p>
+        <p className='mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400'>{t('auth.verify.cardText')}</p>
       </div>
       <VerificationForm endpoint='/api/auth/verify-email' />
     </AuthShell>
