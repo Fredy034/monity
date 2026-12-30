@@ -250,15 +250,9 @@ lib/
     theme-script.ts
 
 public/
-  file.svg
-  globe.svg
-  image-guideline.png
   monity-icon.png
   monity-logo.png
   monity-logo_black.png
-  next.svg
-  vercel.svg
-  window.svg
   icons/
     google.svg
 ```
@@ -269,16 +263,13 @@ Brand assets live in `public/` and should be used consistently across app surfac
 
 Available files:
 
-- `public/monity-logo.png`: primary logo (icon + wordmark) for light backgrounds.
-- `public/monity-logo_black.png`: navy wordmark variant for neutral/light UI where stronger text contrast is needed.
-- `public/file.svg`: primary SVG logo for scalable UI placements when vector output is preferred.
-- `public/monity-icon.png`: icon-only mark for compact placements (favicon-like, app tiles, sidebar, avatar-style badges).
-- `public/image-guideline.png`: reference board showing approved color and composition variants.
+- `public/monity-logo.png`: icon with navy wordmark for light backgrounds. The app does not use it yet.
+- `public/monity-logo_black.png`: icon with green wordmark, used across the app in light and dark themes.
+- `public/monity-icon.png`: icon-only mark for compact placements (browser and Apple icons, declared in `app/layout.tsx`, and the app header).
 - `public/icons/google.svg`: Google brand icon used in auth UI.
 
 Usage rules:
 
-- Prefer `.svg` for sharp rendering at varied sizes when no raster effects are required.
 - Do not stretch logos non-uniformly; preserve original aspect ratio.
 - Keep clear space around logos (at least the icon's smallest bar width on each side).
 - Use icon-only assets only when horizontal space is constrained.

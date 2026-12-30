@@ -13,8 +13,6 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",
-    "date-fns": "^4.1.0",
-    "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "next": "16.2.3",
     "openai": "^7.5.0",
