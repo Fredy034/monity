@@ -89,6 +89,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const targetAccountId = parsed.value.account_id ?? existing.account_id;
   const targetCurrency = parsed.value.currency ?? existing.currency;
+
+  if (parsed.value.is_active) {
+    const { data: account, error: accountError } = await client.database
+      .from('accounts')
+      .select('is_active')
+      .eq('id', targetAccountId)
+      .eq('user_id', session.user.id)
+      .maybeSingle();
+    if (accountError) return jsonError(500, 'ACCOUNT_READ_FAILED', accountError.message);
+    if (account && !account.is_active) {
+      return jsonError(409, 'ACCOUNT_ARCHIVED', 'Restore the account before resuming this recurring expense.');
+    }
+  }
+
   let targetAccountCurrency = refs.accountCurrency;
 
   if (!targetAccountCurrency) {

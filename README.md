@@ -78,7 +78,7 @@ Use `YYYY-MM-DD` dates and the types `income`, `expense`, `transfer` or `adjustm
 
 Monthly remains the default recurring schedule. Weekly, every two weeks, quarterly, and yearly options use the original start date as the schedule anchor. In-app reminder settings independently control upcoming recurring charges (1, 3, 7, or 14 days ahead) and budget alerts at 80%, 90%, or 100%.
 
-Apply pending migrations through 008 before deploying the matching application version. Migration 007 adds transfer fields and 008 enables balance adjustments.
+Apply pending migrations through 008 before deploying the matching application version. Migration 007 adds transfer fields and 008 enables balance adjustments. Migration 009 adds up transactions inside the database. The application works without it, but reads the whole history on each request.
 
 ## Project Structure
 
@@ -96,6 +96,7 @@ Root
 ├── proxy.ts
 ├── docs/
 ├── tests/finance/
+├── tests/journey/
 ├── vercel.json
 └── tsconfig.json
 
@@ -137,18 +138,20 @@ app/
       [id]/route.ts
       route.ts
     user/me/route.ts
-  accounts/page.tsx
-  budgets/page.tsx
-  categories/page.tsx
-  dashboard/page.tsx
+  accounts/{loading,page}.tsx
+  budgets/{loading,page}.tsx
+  categories/{loading,page}.tsx
+  dashboard/{loading,page}.tsx
+  error.tsx
   globals.css
   layout.tsx
+  not-found.tsx
   page.tsx
-  recurring-expenses/page.tsx
-  settings/profile/page.tsx
+  recurring-expenses/{loading,page}.tsx
+  settings/profile/{loading,page}.tsx
   sign-in/page.tsx
   sign-up/page.tsx
-  transactions/page.tsx
+  transactions/{loading,page}.tsx
   verify-email/page.tsx
   favicon.ico
 
@@ -162,12 +165,14 @@ components/
     accounts-manager.tsx
     budgets-manager.tsx
     categories-manager.tsx
+    category-badge.tsx
     dashboard-charts.tsx
     dashboard-overview.tsx
     finance-shell.tsx
     first-steps.tsx
     financial-privacy-provider.tsx
     finance-reminders.tsx
+    page-loading.tsx
     period-navigator.tsx
     smart-insights.tsx
     profile-settings-form.tsx
@@ -175,6 +180,8 @@ components/
     session-expired-notice.tsx
     sidebar-account-section.tsx
     styled-select.tsx
+    transaction-form.tsx
+    transaction-transfer-panel.tsx
     transactions-manager.tsx
     ui.ts
   i18n/
@@ -196,6 +203,7 @@ insforge/
     006_security_remediations.sql
     007_finance_multi_currency_transfers.sql
     008_balance_adjustments.sql
+    009_monthly_movements.sql
 
 lib/
   api-client.ts
@@ -208,16 +216,17 @@ lib/
     delete-validation.ts
     formatting.ts
     insights.ts
+    movements.ts
     pdf-export.ts
     period.ts
     recurring.ts
     reminders.ts
     transaction-csv.ts
+    transaction-export.ts
     transaction-pagination.ts
     transaction-period.ts
     transaction-references.ts
     use-dashboard-export.ts
-    use-transaction-export.ts
     validation.ts
   i18n/
     api-errors.ts
@@ -305,7 +314,7 @@ Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_K
 
 1. Install Node.js 24 and pnpm.
 2. Configure `.env.local`.
-3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–008 in order for a fresh database, or only pending scripts for an existing project.
+3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–009 in order for a fresh database, or only pending scripts for an existing project.
 4. Install dependencies and start the app. Run the tests and lint in a separate terminal while the development server is running.
 
 <!-- commands:local -->
@@ -337,6 +346,14 @@ pnpm run deploy
 Vercel calls `GET /api/internal/recurring-expenses/run` daily at 06:00 UTC according to `vercel.json`. Check the production invocation log and verify the occurrence and transaction rows. Opening the dashboard can also generate overdue expenses.
 
 Use the [release checklist](docs/README.md#comprobación-de-una-publicación) in an isolated test project before merging. The [owner guide](docs/README.md#desarrollo-y-despliegue) describes test coverage and external configuration.
+
+With Docker running, the journey test signs people up, records transactions and checks balances and data isolation. It uses temporary local services and fictitious data, never the project in `.env.local`. It replaces the `.next` build, so run `pnpm build` again before `pnpm start`.
+
+<!-- commands:journey -->
+```bash
+pnpm test:journey
+```
+<!-- /commands:journey -->
 
 ## Documentation
 
@@ -413,13 +430,14 @@ Creates and configures recurring-expense support:
 - recurring generation function and supporting constraints/indexes
 - RLS policies for recurring entities
 
-### Migrations 004–008
+### Migrations 004–009
 
 - 004 adds transaction pagination indexes.
 - 005 adds time zones, currency conversion and `exchange_rates`.
 - 006 restricts access for inactive users, protects administrative functions and adds `ai_insight_usage`.
 - 007 adds currency-specific budgets, transfers, recurring schedules and reminder tables.
 - 008 allows signed balance adjustments with a reason.
+- 009 adds `finance_monthly_movements()`, which returns the caller's transactions added up by month, account, category and type.
 
 ## API Reference
 
@@ -474,6 +492,8 @@ Allowed account `type` values:
 - `credit_card`
 - `debit_card`
 
+Accounts with history cannot be deleted (`ACCOUNT_DELETE_BLOCKED`). Send `isActive: false` to archive one. It keeps its history and still counts in the total balance, but is not offered for new entries. Archiving fails with `409 ACCOUNT_HAS_ACTIVE_RECURRING` while the account has active recurring expenses, and resuming one on an archived account fails with `409 ACCOUNT_ARCHIVED`.
+
 ### Categories
 
 - `GET /api/categories`
@@ -524,6 +544,7 @@ Validation highlights:
 
 - Income and expenses require a positive amount and category. Transfers require positive amounts, `transferAccountId` and `transferAmount`, with no category. Adjustments require a signed nonzero amount and a description, with no category or destination.
 - `transactionDate` format `YYYY-MM-DD`
+- `pageSize` accepts up to 200 rows
 - account must belong to current user
 - category must be either system category or current user's category
 
@@ -549,6 +570,7 @@ Validation highlights:
 
 - `periodMonth` must be first day of month (`YYYY-MM-01`)
 - `limitAmount > 0`
+- `GET` adds `spent` to each budget: that month's expenses in its category and currency
 - upsert conflict key is `(user_id, category_id, period_month, currency)`
 
 ### Recurring Expenses

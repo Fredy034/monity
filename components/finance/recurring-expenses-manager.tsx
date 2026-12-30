@@ -95,7 +95,8 @@ export function RecurringExpensesManager() {
   const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [allAccounts, setAllAccounts] = useState<Account[]>([]);
+  const accounts = useMemo(() => allAccounts.filter((account) => account.is_active), [allAccounts]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [items, setItems] = useState<RecurringExpense[]>([]);
 
@@ -153,7 +154,7 @@ export function RecurringExpensesManager() {
         apiJson<{ data?: RecurringExpense[] }>('/api/recurring-expenses'),
       ]);
 
-      setAccounts((accountsPayload.data ?? []).filter((row) => row.is_active));
+      setAllAccounts(accountsPayload.data ?? []);
       setCategories(localizeCategories(categoriesPayload.data ?? [], t));
       setItems(recurringPayload.data ?? []);
       setError(null);
@@ -425,7 +426,7 @@ export function RecurringExpensesManager() {
       <div className='space-y-3'>
         {!isLoading && items.length === 0 ? <div className={financeUi.emptyState}>{t('recurring.empty')}</div> : null}
         {items.map((item) => {
-          const account = accounts.find((row) => row.id === item.account_id);
+          const account = allAccounts.find((row) => row.id === item.account_id);
           const category = expenseCategories.find((row) => row.id === item.category_id);
           const sourceCurrency = item.currency;
           const accountCurrency = account?.currency ?? item.currency;
@@ -539,11 +540,13 @@ export function RecurringExpensesManager() {
                   </Field>
                   <Field label={t('recurring.account')}>
                     <StyledSelect value={editAccountId} onChange={(event) => setEditAccountId(event.target.value)}>
-                      {accounts.map((accountRow) => (
-                        <option key={accountRow.id} value={accountRow.id}>
-                          {accountRow.name}
-                        </option>
-                      ))}
+                      {allAccounts
+                        .filter((row) => row.is_active || row.id === item.account_id)
+                        .map((accountRow) => (
+                          <option key={accountRow.id} value={accountRow.id}>
+                            {accountRow.name}
+                          </option>
+                        ))}
                     </StyledSelect>
                   </Field>
                   <Field label={t('recurring.category')}>
@@ -644,6 +647,18 @@ export function RecurringExpensesManager() {
         closeLabel={t('common.close')}
         isSubmitting={isDeleting}
         error={deleteError}
+        alternative={
+          deleteTarget?.is_active
+            ? {
+                label: t('recurring.pause'),
+                onClick: () => {
+                  setDeleteError(null);
+                  setDeleteTarget(null);
+                  void onToggleActive(deleteTarget);
+                },
+              }
+            : undefined
+        }
         onCancel={() => {
           setDeleteError(null);
           setDeleteTarget(null);

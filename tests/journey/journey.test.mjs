@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import test from 'node:test';
+
+const { JOURNEY_APP_URL, JOURNEY_SUPABASE_URL, JOURNEY_DB_CONTAINER } = process.env;
+assert.ok(JOURNEY_APP_URL, 'Start this test with pnpm test:journey.');
+
+const PASSWORD = 'Journey-1234567';
+const now = new Date();
+const today = now.toISOString().slice(0, 10);
+const dashboardPath = `/dashboard?year=${now.getUTCFullYear()}&month=${now.getUTCMonth() + 1}`;
+
+/** Signs a new person up and returns their calls to the Monity API and to Supabase. */
+async function signUp(email) {
+  const response = await fetch(`${JOURNEY_APP_URL}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: PASSWORD, name: 'Persona Ficticia' }),
+  });
+  assert.equal(response.status, 201, await response.text());
+  const cookie = response.headers
+    .getSetCookie()
+    .map((item) => item.split(';')[0])
+    .join('; ');
+
+  const token = await fetch(`${JOURNEY_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  }).then((result) => result.json());
+
+  return {
+    userId: token.user.id,
+    async api(path, method = 'GET', body) {
+      const result = await fetch(`${JOURNEY_APP_URL}/api${path}`, {
+        method,
+        headers: { cookie, 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
+      });
+      return { status: result.status, ...(await result.json()) };
+    },
+    async supabase(path, method = 'GET', body) {
+      const result = await fetch(`${JOURNEY_SUPABASE_URL}/rest/v1${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token.access_token}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        },
+        body: body && JSON.stringify(body),
+      });
+      return { status: result.status, data: await result.json() };
+    },
+  };
+}
+
+function sql(text) {
+  execFileSync('docker', ['exec', JOURNEY_DB_CONTAINER, 'psql', '-q', '-U', 'postgres', '-d', 'postgres', '-c', text]);
+}
+
+test('from sign-up to a correct balance', async (t) => {
+  const ana = await signUp('ana@example.com');
+  const luz = await signUp('luz@example.com');
+  let account;
+
+  await t.test('the dashboard of a new person is empty, not an error', async () => {
+    const dashboard = await ana.api(dashboardPath);
+    assert.equal(dashboard.status, 200);
+    assert.deepEqual(dashboard.data.accounts, []);
+  });
+
+  await t.test('transactions change the balance, the totals and the chart', async () => {
+    const created = await ana.api('/accounts', 'POST', { name: 'Banco', type: 'bank', currency: 'EUR', initialBalance: 500 });
+    assert.equal(created.status, 201);
+    account = created.data;
+
+    const categories = (await ana.api('/categories')).data;
+    for (const [type, amount] of [['income', 200], ['expense', 35.5]]) {
+      const saved = await ana.api('/transactions', 'POST', {
+        type,
+        amount,
+        accountId: account.id,
+        categoryId: categories.find((item) => item.type === type).id,
+        transactionDate: today,
+        description: 'Movimiento ficticio',
+      });
+      assert.equal(saved.status, 201);
+    }
+
+    assert.equal((await ana.api('/accounts')).data[0].current_balance, 664.5);
+    const { totals, charts } = (await ana.api(dashboardPath)).data;
+    assert.deepEqual(totals, { total_balance: 664.5, month_income: 200, month_expense: 35.5, month_net: 164.5 });
+    assert.equal(charts.monthly_cash_flow.at(-1).cumulative_balance, 664.5);
+  });
+
+  await t.test('nobody else can read or change them', async () => {
+    assert.deepEqual((await luz.api('/accounts')).data, []);
+    assert.deepEqual((await luz.api('/transactions')).data, []);
+    const renamed = await luz.api(`/accounts/${account.id}`, 'PATCH', { ...account, name: 'Ajena', initialBalance: 0 });
+    assert.equal(renamed.status, 404);
+
+    // Without the app in between, the database policies are what protects the data.
+    for (const table of ['accounts', 'transactions', 'user_profiles']) {
+      const rows = await luz.supabase(`/${table}?user_id=eq.${ana.userId}`);
+      assert.deepEqual(rows, { status: 200, data: [] }, table);
+    }
+    assert.deepEqual((await luz.supabase('/rpc/finance_monthly_movements', 'POST', {})).data, []);
+    const forged = await luz.supabase('/accounts', 'POST', { user_id: ana.userId, name: 'Ajena', type: 'bank', currency: 'EUR' });
+    assert.equal(forged.status, 403);
+    const anonymous = await fetch(`${JOURNEY_SUPABASE_URL}/rest/v1/rpc/finance_monthly_movements`, { method: 'POST' });
+    assert.equal(anonymous.status, 401);
+  });
+
+  await t.test('an account with history is archived instead of deleted', async () => {
+    assert.equal((await ana.api(`/accounts/${account.id}`, 'DELETE')).error, 'ACCOUNT_DELETE_BLOCKED');
+    const body = { name: account.name, type: account.type, currency: 'EUR', initialBalance: 500 };
+    assert.equal((await ana.api(`/accounts/${account.id}`, 'PATCH', { ...body, isActive: false })).data.is_active, false);
+    assert.equal((await ana.api('/accounts')).data[0].current_balance, 664.5);
+    assert.equal((await ana.api(`/accounts/${account.id}`, 'PATCH', { ...body, isActive: true })).data.is_active, true);
+  });
+
+  await t.test('the balance counts every transaction past the limit of 1,000 rows', async () => {
+    for (let file = 0; file < 3; file += 1) {
+      const rows = Array.from({ length: 400 }, (_, row) => `${today},income,Banco,Salario,1,Fila ${file}-${row},,`);
+      const csv = ['date,type,account,category,amount,description,destination_account,destination_amount', ...rows].join('\n');
+      const imported = await ana.api('/transactions/import', 'POST', { csv, action: 'commit' });
+      assert.equal(imported.data?.imported, 400, JSON.stringify(imported).slice(0, 300));
+    }
+    assert.equal((await ana.api('/accounts')).data[0].current_balance, 1864.5);
+    assert.equal((await ana.api(dashboardPath)).data.totals.total_balance, 1864.5);
+  });
+
+  await t.test('the balance is the same before migration 009 is applied', async () => {
+    sql('DROP FUNCTION public.finance_monthly_movements()');
+    sql("NOTIFY pgrst, 'reload schema'");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal((await ana.supabase('/rpc/finance_monthly_movements', 'POST', {})).data.code, 'PGRST202');
+    assert.equal((await ana.api('/accounts')).data[0].current_balance, 1864.5);
+  });
+});

@@ -7,17 +7,19 @@ import {
   DashboardCharts,
   type DashboardChartsPayload,
 } from '@/components/finance/dashboard-charts';
+import { CategoryBadge } from '@/components/finance/category-badge';
 import { FirstSteps } from '@/components/finance/first-steps';
 import { PeriodNavigator } from '@/components/finance/period-navigator';
 import { SmartInsights } from '@/components/finance/smart-insights';
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
+import { TransactionForm } from '@/components/finance/transaction-form';
 import { financeUi } from '@/components/finance/ui';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
-import { apiJson, apiRequest } from '@/lib/api-client';
-import { formatDateOnly, localDateOnly, localFinancePeriod } from '@/lib/finance/dates';
+import { apiJson } from '@/lib/api-client';
+import { formatDateOnly, localFinancePeriod } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import type { DashboardComparisons } from '@/lib/finance/dashboard-analytics';
 import { buildDeterministicInsights } from '@/lib/finance/insights';
@@ -26,7 +28,6 @@ import { parseFinancePeriodParams, type FinancePeriod } from '@/lib/finance/peri
 import { useDashboardExport } from '@/lib/finance/use-dashboard-export';
 import { localizeCategories } from '@/lib/i18n/category-names';
 import { useI18n } from '@/lib/i18n/client';
-import { usePendingAction } from '@/lib/use-pending-action';
 
 type DashboardPayload = {
   selected_currency: string;
@@ -43,7 +44,7 @@ type DashboardPayload = {
     month_expense: number;
     month_net: number;
   };
-  accounts: Array<{ id: string; name: string; currency: string; current_balance: number }>;
+  accounts: Array<{ id: string; name: string; currency: string; current_balance: number; is_active: boolean }>;
   recent_transactions: Array<{
     id: string;
     account_id: string;
@@ -93,7 +94,6 @@ export function DashboardOverview() {
   const [payloadData, setPayloadData] = useState<DashboardPayload | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [isGeneratingInsights, setIsGeneratingInsights] = useState(false);
@@ -109,18 +109,10 @@ export function DashboardOverview() {
   const [selectedAccountScope, setSelectedAccountScope] = useState<string>('all');
   const [selectedCurrency, setSelectedCurrency] = useState('');
 
-  const [txType, setTxType] = useState<'income' | 'expense'>('expense');
-  const [quickAddAccountId, setQuickAddAccountId] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [amount, setAmount] = useState('0');
-  const [description, setDescription] = useState('');
-  const [transactionDate, setTransactionDate] = useState(() => localDateOnly());
-  const { isPending: isSubmitting, run: runSubmit } = usePendingAction();
   const [areChartsOpen, setAreChartsOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [hasLoadedQuickAddPreference, setHasLoadedQuickAddPreference] = useState(false);
 
-  const filteredCategories = useMemo(() => categories.filter((item) => item.type === txType), [categories, txType]);
   // The dashboard route sends stored names. The category list has them in the active language.
   const data = useMemo(() => {
     if (!payloadData) return null;
@@ -273,21 +265,9 @@ export function DashboardOverview() {
   }, [fetchDashboard, hasLoadedPeriodFromUrl]);
 
   useEffect(() => {
-    if (!quickAddAccountId && data?.accounts[0]?.id) {
-      setQuickAddAccountId(data.accounts[0].id);
-    }
-  }, [data?.accounts, quickAddAccountId]);
-
-  useEffect(() => {
     setAiInsightResult(null);
     setAiInsightError(null);
   }, [selectedAccountScope, selectedMonth, selectedYear]);
-
-  useEffect(() => {
-    if (!categoryId && filteredCategories[0]?.id) {
-      setCategoryId(filteredCategories[0].id);
-    }
-  }, [categoryId, filteredCategories]);
 
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {
@@ -296,43 +276,6 @@ export function DashboardOverview() {
 
     return () => cancelAnimationFrame(id);
   }, []);
-
-  async function onAddTransaction(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError(null);
-
-    const selectedAccount = quickAddAccountId || data?.accounts[0]?.id;
-    const selectedCategory = categoryId || filteredCategories[0]?.id;
-
-    if (!selectedAccount || !selectedCategory) {
-      setFormError(t('dashboard.missingDetails'));
-      return;
-    }
-
-    await runSubmit(async () => {
-      try {
-        await apiRequest('/api/transactions', {
-          method: 'POST',
-          body: {
-            type: txType,
-            accountId: selectedAccount,
-            categoryId: selectedCategory,
-            amount: Number(amount),
-            description,
-            transactionDate,
-          },
-        });
-      } catch (reason) {
-        setFormError(errorText(reason, t('dashboard.addFailed')));
-        return;
-      }
-
-      setAmount('0');
-      setDescription('');
-      addToast({ title: t('dashboard.added'), description: t('dashboard.addedDescription') });
-      await fetchDashboard();
-    });
-  }
 
   async function handleExport() {
     if (!data) {
@@ -469,82 +412,12 @@ export function DashboardOverview() {
           </div>
 
           {isQuickAddOpen ? (
-            <form
-              className='mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2 xl:grid-cols-6'
-              onSubmit={onAddTransaction}
-            >
-              <Field label={t('dashboard.type')}>
-                <StyledSelect
-                  value={txType}
-                  onChange={(event) => {
-                    setTxType(event.target.value as 'income' | 'expense');
-                    setCategoryId('');
-                  }}
-                >
-                  <option value='expense'>{t('dashboard.expense')}</option>
-                  <option value='income'>{t('dashboard.income')}</option>
-                </StyledSelect>
-              </Field>
-              <Field label={t('dashboard.account')}>
-                <StyledSelect value={quickAddAccountId} onChange={(event) => setQuickAddAccountId(event.target.value)}>
-                  {data.accounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.name}
-                    </option>
-                  ))}
-                </StyledSelect>
-              </Field>
-              <Field label={t('dashboard.category')}>
-                <StyledSelect value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-                  {filteredCategories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </StyledSelect>
-              </Field>
-              <Field label={t('dashboard.amount')}>
-                <input
-                  type='number'
-                  step='0.01'
-                  min='0.01'
-                  className={financeUi.input}
-                  value={amount}
-                  onChange={(event) => setAmount(event.target.value)}
-                  onFocus={() => {
-                    if (amount === '0') setAmount('');
-                  }}
-                  required
-                />
-              </Field>
-              <Field label={t('dashboard.date')}>
-                <input
-                  type='date'
-                  className={financeUi.input}
-                  value={transactionDate}
-                  onChange={(event) => setTransactionDate(event.target.value)}
-                  required
-                />
-              </Field>
-              <div className='order-last flex items-end xl:order-none'>
-                <button type='submit' className={`${financeUi.primaryButton} w-full`} disabled={isSubmitting}>
-                  {isSubmitting ? t('dashboard.saving') : t('dashboard.add')}
-                </button>
-              </div>
-              <Field className='sm:col-span-2 xl:col-span-6' label={t('dashboard.description')}>
-                <input
-                  className={financeUi.input}
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  placeholder={t('dashboard.descriptionPlaceholder')}
-                />
-              </Field>
-              {formError ? (
-                <p role='alert' className={`${financeUi.errorBanner} sm:col-span-2 xl:col-span-6`}>
-                  {formError}
-                </p>
-              ) : null}
-            </form>
+            <TransactionForm
+              className='mt-4 border-t border-line pt-4'
+              accounts={data.accounts}
+              categories={categories}
+              onSaved={fetchDashboard}
+            />
           ) : null}
         </section>
 
@@ -803,17 +676,5 @@ function StatCard({
         {displayFinancialValue(formatMoney(value, { locale, currency }).replaceAll('\u00a0', ' '), shouldMask)}
       </p>
     </article>
-  );
-}
-
-function CategoryBadge({ category, fallbackLabel }: { category?: Category; fallbackLabel: string }) {
-  return (
-    <span
-      className='inline-flex items-center gap-1 rounded-full border border-line bg-surface-muted px-2 py-0.5 text-xs font-medium text-content-muted'
-      title={category?.name}
-    >
-      <span className='h-1.5 w-1.5 rounded-full' style={{ backgroundColor: category?.color ?? '#94A3B8' }} />
-      {category?.name ?? fallbackLabel}
-    </span>
   );
 }

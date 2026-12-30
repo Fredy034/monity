@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { applyRecurringForUser } from '@/lib/finance/recurring';
-import { parseAccountPayload, signedAmount, type TransactionType } from '@/lib/finance/validation';
+import { loadMonthlyMovements, movementByAccount } from '@/lib/finance/movements';
+import { parseAccountPayload } from '@/lib/finance/validation';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
@@ -16,39 +17,24 @@ export async function GET() {
     return jsonError(500, 'RECURRING_GENERATION_FAILED', generation.error.message);
   }
 
-  const [accountsResult, transactionsResult] = await Promise.all([
+  const [accountsResult, movementsResult] = await Promise.all([
     client.database
       .from('accounts')
       .select('id, name, type, initial_balance, currency, is_active, created_at, updated_at')
       .eq('user_id', session.user.id)
       .order('created_at', { ascending: false }),
-    client.database
-      .from('transactions')
-      .select('account_id, transfer_account_id, transfer_amount, amount, type')
-      .eq('user_id', session.user.id),
+    loadMonthlyMovements(client, session.user.id),
   ]);
 
   if (accountsResult.error) {
     return jsonError(500, 'ACCOUNTS_READ_FAILED', accountsResult.error.message);
   }
 
-  if (transactionsResult.error) {
-    return jsonError(500, 'TRANSACTIONS_READ_FAILED', transactionsResult.error.message);
+  if (movementsResult.error) {
+    return jsonError(500, 'TRANSACTIONS_READ_FAILED', movementsResult.error.message);
   }
 
-  const movementMap = new Map<string, number>();
-
-  for (const tx of transactionsResult.data ?? []) {
-    if (tx.type === 'transfer') {
-      movementMap.set(tx.account_id, (movementMap.get(tx.account_id) ?? 0) - Number(tx.amount));
-      if (tx.transfer_account_id) {
-        movementMap.set(tx.transfer_account_id, (movementMap.get(tx.transfer_account_id) ?? 0) + Number(tx.transfer_amount ?? 0));
-      }
-    } else {
-      const value = signedAmount(tx.type as TransactionType, Number(tx.amount));
-      movementMap.set(tx.account_id, (movementMap.get(tx.account_id) ?? 0) + value);
-    }
-  }
+  const movementMap = movementByAccount(movementsResult.data);
 
   const data = (accountsResult.data ?? []).map((account) => {
     const movement = movementMap.get(account.id) ?? 0;

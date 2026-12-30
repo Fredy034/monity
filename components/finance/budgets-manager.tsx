@@ -7,6 +7,8 @@ import { useFinancialPrivacy } from '@/components/finance/financial-privacy-prov
 import { PeriodNavigator } from '@/components/finance/period-navigator';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
 import { apiJson, apiRequest } from '@/lib/api-client';
@@ -22,6 +24,7 @@ type Budget = {
   category_id: string;
   period_month: string;
   limit_amount: number;
+  spent: number;
   currency: string;
 };
 
@@ -53,6 +56,10 @@ export function BudgetsManager() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const { isPending: isDeleting, run: runDelete } = usePendingAction();
   const { isPending: isSaving, run: runSave } = usePendingAction();
+  const [editing, setEditing] = useState<Budget | null>(null);
+  const [editLimit, setEditLimit] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const { isPending: isUpdating, run: runUpdate } = usePendingAction();
 
   const expenseCategories = useMemo(() => categories.filter((item) => item.type === 'expense'), [categories]);
 
@@ -122,6 +129,34 @@ export function BudgetsManager() {
         return;
       }
 
+      addToast({ title: t('budgets.saveSuccessTitle'), description: t('budgets.saveSuccessText') });
+      await load();
+    });
+  }
+
+  async function onSaveEdit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing) return;
+    const target = editing;
+
+    await runUpdate(async () => {
+      setEditError(null);
+      try {
+        await apiRequest(`/api/budgets/${target.id}`, {
+          method: 'PATCH',
+          body: {
+            categoryId: target.category_id,
+            periodMonth: target.period_month,
+            limitAmount: Number(editLimit),
+            currency: target.currency,
+          },
+        });
+      } catch (reason) {
+        setEditError(errorText(reason, t('budgets.saveFailed')));
+        return;
+      }
+
+      setEditing(null);
       addToast({ title: t('budgets.saveSuccessTitle'), description: t('budgets.saveSuccessText') });
       await load();
     });
@@ -225,34 +260,91 @@ export function BudgetsManager() {
       <div className='space-y-3'>
         {!isLoading && budgets.length === 0 ? <div className={financeUi.emptyState}>{t('budgets.empty')}</div> : null}
         {budgets.map((budget) => {
+          const isExceeded = budget.spent > budget.limit_amount;
+          const difference = Math.abs(budget.limit_amount - budget.spent);
+          const money = (amount: number) =>
+            displayFinancialValue(formatMoney(amount, { locale, currency: budget.currency }), shouldMask);
+
           return (
-            <article
-              key={budget.id}
-              className={`${financeUi.listCard} flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`}
-            >
-              <div className='min-w-0'>
-                <p className='font-semibold'>{categoryName(budget)}</p>
+            <article key={budget.id} className={`${financeUi.listCard} space-y-3`}>
+              <div className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
+                <div className='min-w-0'>
+                  <p className='font-semibold text-content'>{categoryName(budget)}</p>
+                  <p className='mt-1 text-sm text-content-muted'>
+                    {money(budget.spent)} / {money(budget.limit_amount)}
+                  </p>
+                </div>
+                <div className='flex gap-2'>
+                  <Button
+                    className='flex-1 sm:flex-none'
+                    onClick={() => {
+                      setEditError(null);
+                      setEditLimit(String(budget.limit_amount));
+                      setEditing(budget);
+                    }}
+                  >
+                    {t('common.edit')}
+                  </Button>
+                  <Button
+                    variant='danger'
+                    className='flex-1 sm:flex-none'
+                    onClick={() => setDeleteTarget(budget)}
+                    disabled={isDeleting}
+                  >
+                    {t('common.delete')}
+                  </Button>
+                </div>
               </div>
-              <div className='flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start'>
-                <p className='font-semibold text-content'>
-                  {displayFinancialValue(
-                    formatMoney(budget.limit_amount, { locale, currency: budget.currency }),
-                    shouldMask,
-                  )}
-                </p>
-                <button
-                  type='button'
-                  className={`${financeUi.dangerButton} w-full sm:w-auto`}
-                  onClick={() => setDeleteTarget(budget)}
-                  disabled={isDeleting}
-                >
-                  {t('common.delete')}
-                </button>
+              <div className='h-2 overflow-hidden rounded-full bg-line'>
+                <div
+                  className={`h-full rounded-full ${isExceeded ? 'bg-(--chart-expense)' : 'bg-(--chart-balance)'}`}
+                  style={{ width: `${Math.min((budget.spent / budget.limit_amount) * 100, 100)}%` }}
+                />
               </div>
+              <p className={`text-sm ${isExceeded ? 'font-medium text-negative' : 'text-content-muted'}`}>
+                {t(isExceeded ? 'budgets.exceededBy' : 'budgets.remaining')} {money(difference)}
+              </p>
             </article>
           );
         })}
       </div>
+
+      {editing ? (
+        <Dialog
+          title={t('budgets.editTitle')}
+          description={`${categoryName(editing)} · ${formatMonth(editing.period_month)}`}
+          closeLabel={t('common.close')}
+          onClose={() => setEditing(null)}
+          isBusy={isUpdating}
+        >
+          <form className='space-y-3' onSubmit={onSaveEdit}>
+            <Field label={`${t('budgets.limitAmount')} (${editing.currency})`}>
+              <input
+                type='number'
+                step='0.01'
+                min='0.01'
+                className={financeUi.input}
+                value={editLimit}
+                onChange={(event) => setEditLimit(event.target.value)}
+                required
+              />
+            </Field>
+            {editError ? (
+              <p role='alert' className={financeUi.errorBanner}>
+                {editError}
+              </p>
+            ) : null}
+            <div className='flex flex-wrap justify-end gap-2'>
+              <Button onClick={() => setEditing(null)} disabled={isUpdating}>
+                {t('common.cancel')}
+              </Button>
+              <Button type='submit' variant='primary' disabled={isUpdating}>
+                {isUpdating ? t('common.saving') : t('common.save')}
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      ) : null}
 
       <DeleteConfirmDialog
         isOpen={Boolean(deleteTarget)}

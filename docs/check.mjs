@@ -32,7 +32,7 @@ try {
   // Copia solo los archivos necesarios para generar y resolver enlaces locales.
   const inputs = ['app','components','docs','lib','insforge/migrations','tests','public',
     'AGENTS.md','README.md','.env.example','package.json','postcss.config.mjs','proxy.ts',
-    'tsconfig.json','vercel.json','.github/workflows/documentation.yml']
+    'tsconfig.json','vercel.json','.github/workflows']
   for (const file of inputs) cpSync(join(root,file),join(copy,file),{recursive:true})
   for (const script of ['docs/schema.mjs','docs/generate.mjs']) {
     execFileSync(process.execPath,[script],{cwd:copy,stdio:'inherit'})
@@ -42,7 +42,7 @@ try {
     '. Ejecuta node docs/schema.mjs y node docs/generate.mjs.')
   for (const file of outputs) checkLinks(file)
   const scripts = JSON.parse(read(copy,'package.json')).scripts
-  for (const [,name] of read(copy,'docs/commands.md').matchAll(/^pnpm (?:run )?(\w+)$/gm)) {
+  for (const [,name] of read(copy,'docs/commands.md').matchAll(/^pnpm (?:run )?([\w:]+)$/gm)) {
     if (name !== 'install' && !scripts[name]) throw Error('Comando inexistente: pnpm ' + name)
   }
   console.log('README, comandos, esquema, guía HTML y enlaces locales verificados.')

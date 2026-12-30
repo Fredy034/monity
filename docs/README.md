@@ -54,7 +54,7 @@ Para añadir una regla de negocio, empieza en [lib/finance](../lib/finance/) y r
 
 ## Modelo de datos
 
-El diagrama incluye las 12 tablas públicas de las migraciones 001 a 008. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
+El diagrama incluye las 12 tablas públicas de las migraciones 001 a 009. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
 
 Una clave primaria (PK) identifica una fila. Una clave foránea (FK) apunta a otra fila. NULL indica que la columna admite un valor ausente. En Mermaid, || significa uno, o| cero o uno y o{ cero o muchos. El guion bajo en NUMERIC(14_2) representa la coma de NUMERIC(14,2), un número de hasta 14 dígitos con dos decimales.
 
@@ -231,7 +231,7 @@ erDiagram
 
 La seguridad por fila (RLS) limita qué registros puede leer o modificar cada identidad. Las políticas comparan auth.uid() con user_id. [006](../insforge/migrations/006_security_remediations.sql) añade is_active_user, restringe cambios de estado y protege escrituras financieras. Las rutas también filtran por usuario y [verifyTransactionReferences](../lib/finance/transaction-references.ts) comprueba cuentas y categorías. Esto importa porque una clave foránea por sí sola solo garantiza que la fila exista.
 
-[003](../insforge/migrations/003_recurring_expenses.sql) enlaza reglas, importes y ocurrencias, cada una correspondiente a una fecha de cobro. La ocurrencia también guarda transaction_id. [005](../insforge/migrations/005_recurring_expenses_timezone_currency.sql) añade exchange_rates por par y fecha. [006](../insforge/migrations/006_security_remediations.sql) registra la cuota de análisis en ai_insight_usage. [007](../insforge/migrations/007_finance_multi_currency_transfers.sql) añade preferencias y descartes de avisos por usuario. [008](../insforge/migrations/008_balance_adjustments.sql) admite ajustes sin categoría.
+[003](../insforge/migrations/003_recurring_expenses.sql) enlaza reglas, importes y ocurrencias, cada una correspondiente a una fecha de cobro. La ocurrencia también guarda transaction_id. [005](../insforge/migrations/005_recurring_expenses_timezone_currency.sql) añade exchange_rates por par y fecha. [006](../insforge/migrations/006_security_remediations.sql) registra la cuota de análisis en ai_insight_usage. [007](../insforge/migrations/007_finance_multi_currency_transfers.sql) añade preferencias y descartes de avisos por usuario. [008](../insforge/migrations/008_balance_adjustments.sql) admite ajustes sin categoría. [009](../insforge/migrations/009_monthly_movements.sql) añade finance_monthly_movements, una función que solo suma las filas de quien la llama y que no admite solicitudes sin sesión.
 
 ## Acceso y sesiones
 
@@ -300,7 +300,7 @@ C[transactions] -->|Mes y categoría| F[Dashboard]
 
 ### Saldos y transferencias
 
-Los [cálculos de cuentas](../app/api/accounts/route.ts) y [panel](../app/api/dashboard/route.ts) suman saldo inicial + ingresos − gastos + ajustes con signo − transferencias enviadas + transferencias recibidas. Redondean el resultado a dos decimales. Ambos consultan el historial sin límite de fecha explícito. Una operación futura puede entrar en el saldo actual aunque el informe mensual la excluya. El gráfico de evolución suma cada movimiento una vez, por lo que el último mes coincide con el saldo salvo que haya movimientos en años posteriores. Las fechas por defecto de los formularios del panel y de transacciones son las del dispositivo.
+Los [cálculos de cuentas](../app/api/accounts/route.ts) y [panel](../app/api/dashboard/route.ts) suman saldo inicial + ingresos − gastos + ajustes con signo − transferencias enviadas + transferencias recibidas. Redondean el resultado a dos decimales. Ambos parten de [loadMonthlyMovements](../lib/finance/movements.ts), que pide a la base el historial ya sumado por mes, cuenta, categoría y tipo. Si falta la migración 009, lee todas las filas por páginas y obtiene los mismos totales con más tiempo de espera. No hay límite de fecha explícito. Una operación futura puede entrar en el saldo actual aunque el informe mensual la excluya. El gráfico de evolución suma cada movimiento una vez, por lo que el último mes coincide con el saldo salvo que haya movimientos en años posteriores. Las fechas por defecto de los formularios del panel y de transacciones son las del dispositivo.
 
 Una transferencia es una sola fila. Enviar 100 EUR y recibir 110 USD resta amount de account_id y suma transfer_amount a transfer_account_id. [POST](../app/api/transactions/route.ts) guarda ambas monedas y exchange_rate de 1,1, calculado como recibido dividido por enviado a ocho decimales. En la misma moneda exige importes iguales. El usuario indica cuánto recibió.
 
@@ -312,13 +312,15 @@ Un ajuste de −5 EUR por diferencia de caja deja el ejemplo en 460 EUR. [Valida
 
 La búsqueda libre de [movimientos](../app/api/transactions/route.ts) y [exportación CSV](../app/api/transactions/export/route.ts) consulta solo la descripción. Para buscar por cuenta o categoría, usa sus filtros independientes. Por ejemplo, escribir «Banco» solo encuentra movimientos cuya descripción contiene esa palabra.
 
-El [panel](../app/api/dashboard/route.ts) separa monedas y filtra el análisis por moneda y, opcionalmente, cuenta. El neto es ingreso menos gasto. [dashboard-analytics](../lib/finance/dashboard-analytics.ts) calcula tendencias y comparaciones. [POST budgets](../app/api/budgets/route.ts) exige una moneda de las cuentas y el primer día del mes. La clave de actualización es usuario, categoría, mes y moneda. Con 35 EUR gastados de 100 EUR, el uso es 35 %. Se marca exceso solo al superar 100 EUR.
+El [panel](../app/api/dashboard/route.ts) separa monedas y filtra el análisis por moneda y, opcionalmente, cuenta. El neto es ingreso menos gasto. [dashboard-analytics](../lib/finance/dashboard-analytics.ts) calcula tendencias y comparaciones. [POST budgets](../app/api/budgets/route.ts) exige una moneda de las cuentas y el primer día del mes. La clave de actualización es usuario, categoría, mes y moneda. Con 35 EUR gastados de 100 EUR, el uso es 35 %. Se marca exceso solo al superar 100 EUR. [Presupuestos](../components/finance/budgets-manager.tsx) muestra ese consumo y permite corregir el límite.
+
+Una cuenta con historial no se elimina, se archiva desde [Cuentas](../components/finance/accounts-manager.tsx). Conserva sus movimientos y sigue contando en el saldo total, pero no se ofrece para registros nuevos. [PATCH accounts](../app/api/accounts/[id]/route.ts) exige pausar antes sus gastos recurrentes activos. La moneda no se puede cambiar.
 
 [Recordatorios](../app/api/reminders/route.ts) calculan próximos cobros y umbrales de presupuesto dentro de la aplicación. Para presupuestos usan el mes UTC hasta hoy. [Ajustes](../app/api/reminders/settings/route.ts) y [descartes](../app/api/reminders/[id]/dismiss/route.ts) se guardan por usuario. [crossedBudgetThresholds](../lib/finance/reminders.ts) identifica los avisos.
 
 ### Importación, privacidad y análisis
 
-El [formato CSV](../lib/finance/transaction-csv.ts) usa columnas separadas por comas. [Importar](../app/api/transactions/import/route.ts) valida hasta 500 filas, resuelve nombres y revisa duplicados antes de confirmar. [Exportar](../app/api/transactions/export/route.ts) recorre páginas con filtros. El [modo de privacidad](../components/finance/financial-privacy-provider.tsx) oculta cifras en pantalla. Los archivos conservan valores reales. Los PDF se preparan en el navegador con [exportación del panel](../lib/finance/use-dashboard-export.ts) y [de movimientos](../lib/finance/use-transaction-export.ts). Las categorías incluidas se aceptan por su nombre en inglés o en español. Si una categoría personal usa ese nombre en español, se elige la personal.
+El [formato CSV](../lib/finance/transaction-csv.ts) usa columnas separadas por comas. [Importar](../app/api/transactions/import/route.ts) valida hasta 500 filas, resuelve nombres y revisa duplicados antes de confirmar. [Exportar](../app/api/transactions/export/route.ts) recorre páginas con filtros. El [modo de privacidad](../components/finance/financial-privacy-provider.tsx) oculta cifras en pantalla. Los archivos conservan valores reales. Los PDF se preparan en el navegador con [exportación del panel](../lib/finance/use-dashboard-export.ts) y [de movimientos](../lib/finance/transaction-export.ts). El de movimientos incluye todas las filas que cumplen los filtros, aunque la pantalla muestre solo las primeras. Las categorías incluidas se aceptan por su nombre en inglés o en español. Si una categoría personal usa ese nombre en español, se elige la personal.
 
 [buildDeterministicInsights](../lib/finance/insights.ts) aplica reglas locales. Para análisis opcional, [POST insights](../app/api/insights/route.ts) exige currency además del período, recarga datos y consulta OpenRouter. [buildAiInsightPayload](../lib/finance/ai-insights.ts) selecciona resúmenes sin identificadores ni descripciones. [consume_ai_insight_quota](../insforge/migrations/006_security_remediations.sql) limita a diez solicitudes por usuario y hora.
 
@@ -382,11 +384,21 @@ pnpm start
 ```
 <!-- /commands:build -->
 
-El [script de pruebas](../package.json) usa Node con eliminación experimental de tipos de TypeScript. Cubre [sesión](../tests/finance/session-security.test.ts), [períodos](../tests/finance/period.test.ts), [fechas](../tests/finance/transaction-period.test.ts), [paginación](../tests/finance/transaction-pagination.test.ts), [métricas](../tests/finance/dashboard-analytics.test.ts), [recomendaciones](../tests/finance/insights.test.ts), [datos para IA](../tests/finance/ai-insights.test.ts), [fechas locales](../tests/finance/dates.test.ts), [errores traducidos](../tests/finance/api-errors.test.ts) y [destino tras el acceso](../tests/finance/safe-next-path.test.ts). Estos casos prueban lógica aislada. La autenticación real, las políticas de Supabase, las transferencias y la agenda requieren las comprobaciones de publicación.
+El [script de pruebas](../package.json) usa Node con eliminación experimental de tipos de TypeScript. Cubre [sesión](../tests/finance/session-security.test.ts), [períodos](../tests/finance/period.test.ts), [fechas](../tests/finance/transaction-period.test.ts), [paginación](../tests/finance/transaction-pagination.test.ts), [métricas](../tests/finance/dashboard-analytics.test.ts), [recomendaciones](../tests/finance/insights.test.ts), [datos para IA](../tests/finance/ai-insights.test.ts), [fechas locales](../tests/finance/dates.test.ts), [errores traducidos](../tests/finance/api-errors.test.ts), [destino tras el acceso](../tests/finance/safe-next-path.test.ts) y [suma de movimientos](../tests/finance/movements.test.ts). Estos casos prueban lógica aislada.
+
+La [prueba de recorrido](../tests/journey/journey.test.mjs) comprueba el camino completo: registro, cuenta, movimientos, saldo, archivo de cuentas, más de 1.000 filas y aislamiento entre dos personas. Su [lanzador](../tests/journey/run.mjs) crea PostgreSQL, Supabase Auth y PostgREST temporales con Docker, aplica las migraciones, compila Monity y lo elimina todo al terminar. No usa el proyecto de .env.local. Sustituye la compilación de .next, así que ejecuta pnpm build antes de volver a usar pnpm start. [GitHub Actions](../.github/workflows/journey.yml) la ejecuta en cada pull request.
+
+<!-- commands:journey -->
+```bash
+pnpm test:journey
+```
+<!-- /commands:journey -->
+
+Google, el correo real, la agenda y la configuración de Supabase requieren las comprobaciones de publicación.
 
 ### Migraciones y publicación
 
-1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 008 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes.
+1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 009 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes y 009 la suma de movimientos.
 2. Antes de publicar, revisa la asignación de moneda de presupuestos antiguos en [007](../insforge/migrations/007_finance_multi_currency_transfers.sql). Usa la primera cuenta del usuario o USD. Los ajustes requieren 008. Los scripts de package.json carecen de una fase automática de migración.
 3. Si GitHub está conectado a Vercel, revisa la rama de producción y las variables por entorno en el proyecto. Un cambio enviado a una rama de trabajo puede generar una vista previa. Tras las pruebas y la migración compatible, integra el cambio en la rama configurada para producción. Vercel compila y publica según esa configuración.
 4. La publicación manual requiere la herramienta de línea de comandos de Vercel, autenticación y proyecto vinculado. El siguiente comando publica en producción. Comprueba antes el proyecto de destino. La conexión con GitHub, la rama, las variables y el estado de la base publicada dependen de la configuración externa.

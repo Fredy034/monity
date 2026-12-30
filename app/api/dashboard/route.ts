@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { applyRecurringForUser } from '@/lib/finance/recurring';
 import { accumulateMonthlyBalance, buildCategoryTrend, buildDashboardComparisons } from '@/lib/finance/dashboard-analytics';
+import { loadMonthlyMovements, movementByAccount } from '@/lib/finance/movements';
 import { signedAmount, type TransactionType } from '@/lib/finance/validation';
 import { jsonError } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
@@ -79,7 +80,7 @@ export async function GET(request: Request) {
     .limit(10);
   if (selectedAccountId) recentQuery = recentQuery.or(`account_id.eq.${selectedAccountId},transfer_account_id.eq.${selectedAccountId}`);
 
-  const [accountsRes, categoriesRes, transactionsRes, recentRes, budgetsRes] = await Promise.all([
+  const [accountsRes, categoriesRes, movementsRes, recentRes, budgetsRes] = await Promise.all([
     client.database
       .from('accounts')
       .select('id, name, type, initial_balance, currency, is_active')
@@ -89,10 +90,7 @@ export async function GET(request: Request) {
       .select('id, name, type, color, icon, is_system')
       .order('is_system', { ascending: false })
       .order('name', { ascending: true }),
-    client.database
-      .from('transactions')
-      .select('id, account_id, category_id, transfer_account_id, transfer_amount, transfer_source_currency, transfer_destination_currency, type, amount, transaction_date')
-      .eq('user_id', session.user.id),
+    loadMonthlyMovements(client, session.user.id),
     recentQuery,
     client.database
       .from('budgets')
@@ -102,7 +100,7 @@ export async function GET(request: Request) {
   ]);
 
   const firstError =
-    accountsRes.error ?? categoriesRes.error ?? transactionsRes.error ?? recentRes.error ?? budgetsRes.error;
+    accountsRes.error ?? categoriesRes.error ?? movementsRes.error ?? recentRes.error ?? budgetsRes.error;
 
   if (firstError) {
     return jsonError(500, 'DASHBOARD_READ_FAILED', firstError.message);
@@ -124,7 +122,8 @@ export async function GET(request: Request) {
   }
 
   const categories = categoriesRes.data ?? [];
-  const txs = transactionsRes.data ?? [];
+  // Monthly totals. Every figure below works with whole months.
+  const txs = movementsRes.data ?? [];
   const accountScopeTransactions = selectedAccountId
     ? txs.filter((item) => item.account_id === selectedAccountId || item.transfer_account_id === selectedAccountId)
     : txs;
@@ -154,7 +153,7 @@ export async function GET(request: Request) {
     amount: Number(item.amount),
   }));
 
-  const accountMovement = new Map<string, number>();
+  const accountMovement = movementByAccount(txs);
   const categorySpendingCurrentMonth = new Map<string, number>();
   const categorySpendingYear = new Map<string, number>();
   const expenseByAccount = new Map<string, number>();
@@ -179,22 +178,6 @@ export async function GET(request: Request) {
   let monthIncome = 0;
   let monthExpense = 0;
   let openingMovementBeforeSelectedYear = 0;
-
-  for (const tx of txs) {
-    const amount = Number(tx.amount);
-    if (tx.type === 'transfer') {
-      accountMovement.set(tx.account_id, (accountMovement.get(tx.account_id) ?? 0) - amount);
-      if (tx.transfer_account_id) {
-        accountMovement.set(
-          tx.transfer_account_id,
-          (accountMovement.get(tx.transfer_account_id) ?? 0) + Number(tx.transfer_amount ?? 0),
-        );
-      }
-    } else {
-      const signed = signedAmount(tx.type as TransactionType, amount);
-      accountMovement.set(tx.account_id, (accountMovement.get(tx.account_id) ?? 0) + signed);
-    }
-  }
 
   for (const tx of filteredTransactions) {
     const amount = Number(tx.amount);

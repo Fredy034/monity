@@ -22,6 +22,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const parsed = parseAccountPayload(payload);
   if (!parsed.ok) return jsonError(400, 'VALIDATION_ERROR', parsed.message);
 
+  if (!parsed.value.is_active) {
+    // Recurring expenses would keep charging an account that no longer shows up in the forms.
+    const { count, error: recurringError } = await client.database
+      .from('recurring_expenses')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', session.user.id)
+      .eq('account_id', id)
+      .eq('is_active', true);
+    if (recurringError) return jsonError(500, 'ACCOUNT_DEPENDENCY_CHECK_FAILED', recurringError.message);
+    if (count) return jsonError(409, 'ACCOUNT_HAS_ACTIVE_RECURRING', 'Pause the recurring expenses of this account first.');
+  }
+
   const { data, error } = await client.database
     .from('accounts')
     .update(parsed.value)

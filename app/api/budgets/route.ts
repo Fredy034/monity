@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { categorySpending, loadMonthlyMovements } from '@/lib/finance/movements';
 import { parseBudgetPayload } from '@/lib/finance/validation';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
@@ -22,13 +23,26 @@ export async function GET(request: Request) {
     query = query.eq('period_month', periodMonth);
   }
 
-  const { data, error } = await query;
+  const [budgetsRes, accountsRes, movementsRes] = await Promise.all([
+    query,
+    client.database.from('accounts').select('id, currency').eq('user_id', session.user.id),
+    loadMonthlyMovements(client, session.user.id),
+  ]);
+  const error = budgetsRes.error ?? accountsRes.error ?? movementsRes.error;
 
   if (error) {
     return jsonError(500, 'BUDGETS_READ_FAILED', error.message);
   }
 
-  const normalized = (data ?? []).map((item) => ({ ...item, limit_amount: Number(item.limit_amount) }));
+  const normalized = (budgetsRes.data ?? []).map((item) => ({
+    ...item,
+    limit_amount: Number(item.limit_amount),
+    spent: categorySpending(movementsRes.data ?? [], accountsRes.data ?? [], {
+      categoryId: item.category_id,
+      month: item.period_month,
+      currency: item.currency,
+    }),
+  }));
 
   return withSessionCookies(NextResponse.json({ data: normalized }), session);
 }

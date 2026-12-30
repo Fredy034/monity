@@ -77,10 +77,7 @@ export function SmartInsights({
           <p className='mt-2 text-sm text-content-muted'>{maskFinancialText(aiResult.summary, shouldMask)}</p>
           <div className='mt-3 space-y-2'>
             {aiResult.observations.map((observation) => (
-              <div
-                key={`${observation.title}-${observation.action}`}
-                className='rounded-lg bg-surface/70 p-2'
-              >
+              <div key={`${observation.title}-${observation.action}`} className='rounded-lg bg-surface/70 p-2'>
                 <h3 className='text-sm font-semibold text-content'>
                   {maskFinancialText(observation.title, shouldMask)}
                 </h3>
