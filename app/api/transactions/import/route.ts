@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { parseIsoDate, parseAmount } from '@/lib/finance/validation';
 import { categoryNames } from '@/lib/i18n/category-names';
+import { readAllRows } from '@/lib/finance/movements';
 import { parseTransactionCsv } from '@/lib/finance/transaction-csv';
 import { jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
@@ -166,15 +167,18 @@ export async function POST(request: Request) {
   const endDate = validRows.map((row) => String(row.payload?.transaction_date)).sort().at(-1);
   let existingTransactions: Array<Record<string, unknown>> = [];
   if (startDate && endDate) {
-    const { data, error } = await client.database
-      .from('transactions')
-      .select('account_id, category_id, transfer_account_id, transfer_amount, type, amount, description, transaction_date')
-      .eq('user_id', session.user.id)
-      .gte('transaction_date', startDate)
-      .lte('transaction_date', endDate)
-      .limit(MAX_EXISTING_ROWS_FOR_DUPLICATE_SCAN + 1);
+    const { data, error } = await readAllRows<Record<string, unknown>>((from, to) =>
+      client.database
+        .from('transactions')
+        .select('account_id, category_id, transfer_account_id, transfer_amount, type, amount, description, transaction_date')
+        .eq('user_id', session.user.id)
+        .gte('transaction_date', startDate)
+        .lte('transaction_date', endDate)
+        .order('id')
+        .range(from, to),
+    );
     if (error) return jsonError(500, 'CSV_DUPLICATE_SCAN_FAILED', 'Could not check for duplicate transactions.');
-    existingTransactions = (data ?? []) as Array<Record<string, unknown>>;
+    existingTransactions = data ?? [];
     if (existingTransactions.length > MAX_EXISTING_ROWS_FOR_DUPLICATE_SCAN) {
       return jsonError(400, 'CSV_DUPLICATE_SCAN_TOO_LARGE', 'Narrow the date range and import a smaller file.');
     }

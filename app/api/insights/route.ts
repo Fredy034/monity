@@ -9,6 +9,7 @@ import {
   parseAiInsightResponse,
 } from '@/lib/finance/ai-insights';
 import { financePeriodDateRange, normalizeFinancePeriod, shiftFinancePeriod } from '@/lib/finance/period';
+import { loadMonthlyMovements } from '@/lib/finance/movements';
 import { jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
@@ -43,14 +44,9 @@ export async function POST(request: Request) {
   const currentRange = financePeriodDateRange(period);
   const comparisonRange = financePeriodDateRange(shiftFinancePeriod(period, -2));
 
-  const [accountsRes, transactionsRes, budgetsRes] = await Promise.all([
+  const [accountsRes, movementsRes, budgetsRes] = await Promise.all([
     client.database.from('accounts').select('id, currency').eq('user_id', session.user.id),
-    client.database
-      .from('transactions')
-      .select('account_id, category_id, type, amount, transaction_date')
-      .eq('user_id', session.user.id)
-      .gte('transaction_date', comparisonRange.fromDate)
-      .lte('transaction_date', currentRange.toDate),
+    loadMonthlyMovements(client, session.user.id),
     client.database
       .from('budgets')
       .select('category_id, limit_amount, currency')
@@ -58,7 +54,7 @@ export async function POST(request: Request) {
       .eq('period_month', currentRange.fromDate)
       .eq('currency', currency),
   ]);
-  const firstError = accountsRes.error ?? transactionsRes.error ?? budgetsRes.error;
+  const firstError = accountsRes.error ?? movementsRes.error ?? budgetsRes.error;
   if (firstError) return jsonError(500, 'INSIGHT_AGGREGATION_FAILED', 'Could not prepare financial aggregates.');
 
   const accounts = accountsRes.data ?? [];
@@ -69,8 +65,10 @@ export async function POST(request: Request) {
     return jsonError(400, 'INVALID_CURRENCY_SCOPE', 'The selected currency is not available.');
   }
 
-  const transactions = (transactionsRes.data ?? [])
+  const transactions = (movementsRes.data ?? [])
     .filter((transaction) =>
+      transaction.transaction_date >= comparisonRange.fromDate &&
+      transaction.transaction_date <= currentRange.toDate &&
       (!accountId || transaction.account_id === accountId) &&
       accounts.find((account) => account.id === transaction.account_id)?.currency === currency,
     )
@@ -91,6 +89,7 @@ export async function POST(request: Request) {
   const expense = expenseTransactions.reduce((sum, transaction) => sum + transaction.amount, 0);
   const spendingByCategory = new Map<string, number>();
   for (const transaction of expenseTransactions) {
+    if (!transaction.categoryId) continue;
     spendingByCategory.set(transaction.categoryId, (spendingByCategory.get(transaction.categoryId) ?? 0) + transaction.amount);
   }
   const categories = Array.from(spendingByCategory.entries()).map(([categoryId, spent]) => ({
