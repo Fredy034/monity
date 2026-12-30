@@ -127,7 +127,7 @@ export function VerificationForm({ endpoint }: Props) {
       <button
         type='submit'
         disabled={isSubmitting}
-        className='inline-flex h-12 w-full items-center justify-center rounded-2xl bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60'
+        className='inline-flex h-12 w-full items-center justify-center rounded-2xl bg-action px-5 text-sm font-semibold text-white transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-60'
       >
         {isSubmitting ? t('auth.verify.submitting') : t('auth.verify.submit')}
       </button>

@@ -101,7 +101,10 @@ export function SidebarAccountSection({
 
   if (variant === 'header') {
     return (
-      <div ref={rootRef} className='relative flex h-10 items-center border-l border-slate-200 pl-3 dark:border-slate-700'>
+      <div
+        ref={rootRef}
+        className='relative flex h-10 items-center border-l border-slate-200 pl-3 dark:border-slate-700'
+      >
         <button
           type='button'
           className='flex h-10 w-10 items-center justify-center rounded-xl p-0 align-middle outline-none focus-visible:ring-4 focus-visible:ring-emerald-500/20'
@@ -113,14 +116,16 @@ export function SidebarAccountSection({
         </button>
         {isOpen ? (
           <div className='absolute right-0 top-full z-40 mt-2 grid w-56 gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900'>
-            <div className='min-w-0 border-b border-slate-200 px-1 pb-3 dark:border-slate-700'>
-              <p className='truncate text-sm font-semibold text-slate-900 dark:text-slate-100'>
-                {displayName || t('profile.yourAccount')}
-              </p>
-              {email ? <p className='mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400'>{email}</p> : null}
+            <div className='min-w-0 border-b border-line px-1 pb-3'>
+              <p className='truncate text-sm font-semibold text-content'>{displayName || t('profile.yourAccount')}</p>
+              {email ? <p className='mt-0.5 truncate text-xs text-content-subtle'>{email}</p> : null}
             </div>
             <FinancialValuesToggle />
-            <Link className={financeUi.secondaryButton} href={withLocale('/settings/profile')} onClick={() => setIsOpen(false)}>
+            <Link
+              className={financeUi.secondaryButton}
+              href={withLocale('/settings/profile')}
+              onClick={() => setIsOpen(false)}
+            >
               {t('profile.editProfile')}
             </Link>
             <LogoutButton className='w-full rounded-xl' />
@@ -141,10 +146,10 @@ export function SidebarAccountSection({
       >
         {avatar}
         <span className='min-w-0'>
-          <span className='block truncate text-sm font-semibold text-slate-900 dark:text-slate-100'>
+          <span className='block truncate text-sm font-semibold text-content'>
             {displayName || t('profile.yourAccount')}
           </span>
-          {email ? <span className='mt-0.5 block truncate text-xs text-slate-500 dark:text-slate-400'>{email}</span> : null}
+          {email ? <span className='mt-0.5 block truncate text-xs text-content-subtle'>{email}</span> : null}
         </span>
       </button>
       {isOpen ? (

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { parseIsoDate, parseAmount } from '@/lib/finance/validation';
+import { categoryNames } from '@/lib/i18n/category-names';
 import { parseTransactionCsv } from '@/lib/finance/transaction-csv';
 import { jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
     client.database.from('accounts').select('id, name, currency').eq('user_id', session.user.id),
     client.database
       .from('categories')
-      .select('id, name, type, user_id')
+      .select('id, name, type, is_system')
       .or(`user_id.eq.${session.user.id},user_id.is.null`),
   ]);
   if (accountsRes.error || categoriesRes.error) {
@@ -75,6 +76,13 @@ export async function POST(request: Request) {
   for (const category of categories) {
     const key = `${category.type}:${normalizedName(category.name)}`;
     categoriesByTypeAndName.set(key, [...(categoriesByTypeAndName.get(key) ?? []), category]);
+  }
+  // Built-in categories also answer to their Spanish name, unless a personal category already uses it.
+  for (const category of categories) {
+    for (const name of categoryNames(category)) {
+      const key = `${category.type}:${normalizedName(name)}`;
+      if (!categoriesByTypeAndName.has(key)) categoriesByTypeAndName.set(key, [category]);
+    }
   }
 
   const resolved: ResolvedRow[] = parsed.rows.map((row) => {

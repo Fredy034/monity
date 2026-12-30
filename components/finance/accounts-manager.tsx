@@ -6,6 +6,7 @@ import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog'
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
+import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
 import { apiJson, apiRequest } from '@/lib/api-client';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
@@ -22,6 +23,8 @@ type Account = {
   is_active: boolean;
 };
 
+const ACCOUNT_TYPES = ['bank', 'cash', 'credit_card', 'debit_card'] as const;
+
 export function AccountsManager() {
   const { t, locale, errorText } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
@@ -34,6 +37,7 @@ export function AccountsManager() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const { isPending: isDeleting, run: runDelete } = usePendingAction();
   const { isPending: isCreating, run: runCreate } = usePendingAction();
 
@@ -90,10 +94,11 @@ export function AccountsManager() {
     const target = deleteTarget;
 
     await runDelete(async () => {
+      setDeleteError(null);
       try {
         await apiRequest(`/api/accounts/${target.id}`, { method: 'DELETE' });
       } catch (reason) {
-        reportError(reason, t('accounts.deleteErrorTitle'), t('accounts.deleteFailed'));
+        setDeleteError(errorText(reason, t('accounts.deleteFailed')));
         return;
       }
 
@@ -107,8 +112,7 @@ export function AccountsManager() {
   return (
     <div className='space-y-6'>
       <form className={`${financeUi.formCard} grid gap-3 sm:grid-cols-2 xl:grid-cols-5`} onSubmit={onCreate}>
-        <div>
-          <label className={financeUi.label}>{t('accounts.name')}</label>
+        <Field label={t('accounts.name')}>
           <input
             className={financeUi.input}
             placeholder={t('accounts.namePlaceholder')}
@@ -116,18 +120,17 @@ export function AccountsManager() {
             onChange={(event) => setName(event.target.value)}
             required
           />
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('accounts.type')}</label>
+        </Field>
+        <Field label={t('accounts.type')}>
           <StyledSelect value={type} onChange={(event) => setType(event.target.value)}>
-            <option value='bank'>{t('accounts.accountTypeBank')}</option>
-            <option value='cash'>{t('accounts.accountTypeCash')}</option>
-            <option value='credit_card'>{t('accounts.accountTypeCreditCard')}</option>
-            <option value='debit_card'>{t('accounts.accountTypeDebitCard')}</option>
+            {ACCOUNT_TYPES.map((value) => (
+              <option key={value} value={value}>
+                {t(`accounts.accountType_${value}`)}
+              </option>
+            ))}
           </StyledSelect>
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('accounts.currency')}</label>
+        </Field>
+        <Field label={t('accounts.currency')}>
           <input
             className={financeUi.input}
             placeholder='USD'
@@ -136,9 +139,8 @@ export function AccountsManager() {
             onChange={(event) => setCurrency(event.target.value.toUpperCase())}
             required
           />
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('accounts.openingBalance')}</label>
+        </Field>
+        <Field label={t('accounts.openingBalance')}>
           <input
             type='number'
             step='0.01'
@@ -151,7 +153,7 @@ export function AccountsManager() {
             }}
             required
           />
-        </div>
+        </Field>
         <div className='flex items-end'>
           <button type='submit' className={`${financeUi.primaryButton} w-full`} disabled={isCreating}>
             {isCreating ? t('common.saving') : t('accounts.add')}
@@ -176,13 +178,18 @@ export function AccountsManager() {
             className={`${financeUi.listCard} flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`}
           >
             <div className='min-w-0'>
-              <p className='font-semibold text-slate-900 dark:text-slate-100'>{account.name}</p>
-              <p className='text-sm text-slate-600 dark:text-slate-400'>
-                {account.type.replace('_', ' ')} | {account.currency}
+              <p className='font-semibold text-content'>{account.name}</p>
+              <p className='text-sm text-content-muted'>
+                {t(`accounts.accountType_${account.type}`, account.type)} · {account.currency}
               </p>
-              <p className='mt-1 text-sm font-medium text-emerald-600'>
+              <p
+                className={`mt-1 text-sm font-medium ${account.current_balance < 0 ? 'text-negative' : 'text-content'}`}
+              >
                 {t('accounts.currentBalance')}:{' '}
-                {displayFinancialValue(formatMoney(account.current_balance, { locale, currency: account.currency }), shouldMask)}
+                {displayFinancialValue(
+                  formatMoney(account.current_balance, { locale, currency: account.currency }),
+                  shouldMask,
+                )}
               </p>
             </div>
             <button
@@ -208,8 +215,9 @@ export function AccountsManager() {
         cancelLabel={t('common.cancel')}
         closeLabel={t('common.close')}
         isSubmitting={isDeleting}
+        error={deleteError}
         onCancel={() => {
-          if (isDeleting) return;
+          setDeleteError(null);
           setDeleteTarget(null);
         }}
         onConfirm={onDeleteConfirm}

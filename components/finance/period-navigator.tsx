@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
+import { Field } from '@/components/ui/field';
 import { formatMonthLabel } from '@/lib/finance/dates';
 import { type FinancePeriod, shiftFinancePeriod } from '@/lib/finance/period';
 import { useI18n } from '@/lib/i18n/client';
@@ -53,10 +54,10 @@ export function PeriodNavigator({ value, availableYears = [], locale, onChange }
 
   return (
     <div ref={rootRef} className='relative'>
-      <div className='inline-flex h-11 items-center overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'>
+      <div className='flex h-11 w-full items-center overflow-hidden rounded-xl border border-line bg-surface text-content shadow-sm sm:inline-flex sm:w-auto'>
         <button
           type='button'
-          className='flex h-full w-11 items-center justify-center transition hover:bg-slate-100 dark:hover:bg-slate-700'
+          className='flex h-full w-11 items-center justify-center transition hover:bg-surface-muted'
           aria-label={t('dashboard.previousMonth')}
           onClick={() => onChange(shiftFinancePeriod(value, -1))}
         >
@@ -64,8 +65,8 @@ export function PeriodNavigator({ value, availableYears = [], locale, onChange }
         </button>
         <button
           type='button'
-          className='h-full border-x border-slate-200 px-4 text-sm font-medium capitalize hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-700'
-          aria-label={t('dashboard.choosePeriod')}
+          className='h-full flex-1 border-x border-line px-4 text-sm font-medium capitalize hover:bg-surface-muted'
+          aria-label={`${t('dashboard.choosePeriod')}: ${formatMonthLabel(value.month, locale, 'long')} ${value.year}`}
           aria-expanded={isOpen}
           onClick={() => setIsOpen((open) => !open)}
         >
@@ -73,7 +74,7 @@ export function PeriodNavigator({ value, availableYears = [], locale, onChange }
         </button>
         <button
           type='button'
-          className='flex h-full w-11 items-center justify-center transition hover:bg-slate-100 dark:hover:bg-slate-700'
+          className='flex h-full w-11 items-center justify-center transition hover:bg-surface-muted'
           aria-label={t('dashboard.nextMonth')}
           onClick={() => onChange(shiftFinancePeriod(value, 1))}
         >
@@ -82,10 +83,9 @@ export function PeriodNavigator({ value, availableYears = [], locale, onChange }
       </div>
 
       {isOpen ? (
-        <div className='absolute right-0 z-30 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-5'>
+        <div className='absolute left-0 z-30 mt-2 w-72 max-w-[calc(100vw-4rem)] rounded-xl border border-line bg-surface-raised p-4 shadow-xl sm:p-5'>
           <div className='grid grid-cols-2 gap-3'>
-            <div>
-              <label className={financeUi.label}>{t('dashboard.periodMonth')}</label>
+            <Field label={t('dashboard.periodMonth')}>
               <StyledSelect
                 value={String(value.month)}
                 onChange={(event) => {
@@ -99,9 +99,8 @@ export function PeriodNavigator({ value, availableYears = [], locale, onChange }
                   </option>
                 ))}
               </StyledSelect>
-            </div>
-            <div>
-              <label className={financeUi.label}>{t('dashboard.periodYear')}</label>
+            </Field>
+            <Field label={t('dashboard.periodYear')}>
               <StyledSelect
                 value={String(value.year)}
                 onChange={(event) => {
@@ -115,7 +114,7 @@ export function PeriodNavigator({ value, availableYears = [], locale, onChange }
                   </option>
                 ))}
               </StyledSelect>
-            </div>
+            </Field>
           </div>
           <button type='button' className={`${financeUi.secondaryButton} mt-3 w-full`} onClick={() => setIsOpen(false)}>
             {t('dashboard.closePeriodSelector')}

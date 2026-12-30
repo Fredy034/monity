@@ -1,14 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 
-import { ActionButton } from '@/components/finance/action-button';
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
 import { apiJson, apiRequest } from '@/lib/api-client';
+import { localizeCategories } from '@/lib/i18n/category-names';
 import { useI18n } from '@/lib/i18n/client';
 import { usePendingAction } from '@/lib/use-pending-action';
 
@@ -30,11 +32,12 @@ export function CategoriesManager() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [editingColor, setEditingColor] = useState('#64748B');
   const { isPending: isUpdating, run: runUpdate } = usePendingAction();
-  const [isModalHostReady, setIsModalHostReady] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const { isPending: isDeleting, run: runDelete } = usePendingAction();
   const { isPending: isCreating, run: runCreate } = usePendingAction();
 
@@ -51,7 +54,7 @@ export function CategoriesManager() {
     setIsLoading(true);
     try {
       const payload = await apiJson<{ data?: Category[] }>('/api/categories');
-      setCategories(payload.data ?? []);
+      setCategories(localizeCategories(payload.data ?? [], t));
       setError(null);
     } catch (reason) {
       reportError(reason, t('categories.loadErrorTitle'), t('categories.loadFailed'));
@@ -63,10 +66,6 @@ export function CategoriesManager() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    setIsModalHostReady(true);
-  }, []);
 
   async function onCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -90,10 +89,11 @@ export function CategoriesManager() {
     const target = deleteTarget;
 
     await runDelete(async () => {
+      setDeleteError(null);
       try {
         await apiRequest(`/api/categories/${target.id}`, { method: 'DELETE' });
       } catch (reason) {
-        reportError(reason, t('categories.deleteErrorTitle'), t('categories.deleteFailed'));
+        setDeleteError(errorText(reason, t('categories.deleteFailed')));
         return;
       }
 
@@ -105,6 +105,7 @@ export function CategoriesManager() {
   }
 
   function startEdit(category: Category) {
+    setEditError(null);
     setEditingCategory(category);
     setEditingName(category.name);
     setEditingColor(category.color ?? '#64748B');
@@ -128,7 +129,7 @@ export function CategoriesManager() {
           body: { name: editingName, color: editingColor, type: target.type },
         });
       } catch (reason) {
-        reportError(reason, t('categories.updateErrorTitle'), t('categories.updateFailed'));
+        setEditError(errorText(reason, t('categories.updateFailed')));
         return;
       }
 
@@ -141,8 +142,7 @@ export function CategoriesManager() {
   return (
     <div className='space-y-6'>
       <form className={`${financeUi.formCard} grid gap-3 sm:grid-cols-2 xl:grid-cols-4`} onSubmit={onCreate}>
-        <div>
-          <label className={financeUi.label}>{t('categories.name')}</label>
+        <Field label={t('categories.name')}>
           <input
             className={financeUi.input}
             placeholder={t('categories.namePlaceholder')}
@@ -150,23 +150,21 @@ export function CategoriesManager() {
             onChange={(event) => setName(event.target.value)}
             required
           />
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('categories.type')}</label>
+        </Field>
+        <Field label={t('categories.type')}>
           <StyledSelect value={type} onChange={(event) => setType(event.target.value as 'income' | 'expense')}>
             <option value='expense'>{t('dashboard.expense')}</option>
             <option value='income'>{t('dashboard.income')}</option>
           </StyledSelect>
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('categories.color')}</label>
+        </Field>
+        <Field label={t('categories.color')}>
           <input
             type='color'
-            className='h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-2 dark:border-slate-700 dark:bg-slate-800/50'
+            className='h-11 w-full cursor-pointer rounded-xl border border-line bg-surface-muted px-2'
             value={color}
             onChange={(event) => setColor(event.target.value)}
           />
-        </div>
+        </Field>
         <div className='flex items-end'>
           <button type='submit' className={`${financeUi.primaryButton} w-full`} disabled={isCreating}>
             {isCreating ? t('common.saving') : t('categories.add')}
@@ -195,8 +193,8 @@ export function CategoriesManager() {
             <div className='flex items-center gap-3'>
               <span className='h-3 w-3 rounded-full' style={{ backgroundColor: category.color ?? '#94A3B8' }} />
               <div>
-                <p className='font-semibold text-slate-900 dark:text-slate-100'>{category.name}</p>
-                <p className='text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400'>
+                <p className='font-semibold text-content'>{category.name}</p>
+                <p className='text-xs uppercase tracking-wide text-content-subtle'>
                   {category.type === 'income' ? t('dashboard.income') : t('dashboard.expense')}{' '}
                   {category.is_system ? `| ${t('categories.system')}` : `| ${t('categories.custom')}`}
                 </p>
@@ -204,10 +202,10 @@ export function CategoriesManager() {
             </div>
             {!category.is_system ? (
               <div className='flex w-full flex-col gap-2 sm:w-auto sm:flex-row'>
-                <ActionButton type='button' variant='secondary' fullWidthOnMobile onClick={() => startEdit(category)}>
+                <Button type='button' variant='secondary' fullWidthOnMobile onClick={() => startEdit(category)}>
                   {t('common.edit')}
-                </ActionButton>
-                <ActionButton
+                </Button>
+                <Button
                   type='button'
                   variant='danger'
                   fullWidthOnMobile
@@ -215,82 +213,66 @@ export function CategoriesManager() {
                   disabled={isDeleting}
                 >
                   {t('common.delete')}
-                </ActionButton>
+                </Button>
               </div>
             ) : null}
           </article>
         ))}
       </div>
 
-      {editingCategory && isModalHostReady
-        ? createPortal(
-            <div className='fixed inset-0 z-100 flex items-center justify-center p-4'>
-              <button
-                type='button'
-                className='absolute inset-0 bg-slate-900/35 backdrop-blur-[1px]'
-                onClick={cancelEdit}
-                aria-label={t('common.close')}
+      {editingCategory ? (
+        <Dialog
+          title={t('categories.editModalTitle')}
+          description={t('categories.editModalSubtitle')}
+          closeLabel={t('common.close')}
+          onClose={cancelEdit}
+          isBusy={isUpdating}
+        >
+          <form className='grid gap-3 sm:grid-cols-2' onSubmit={onUpdate}>
+            <Field className='sm:col-span-2' label={t('categories.name')}>
+              <input
+                className={financeUi.input}
+                value={editingName}
+                data-autofocus
+                onChange={(event) => setEditingName(event.target.value)}
+                required
               />
+            </Field>
 
-              <section className={`${financeUi.modalCard} relative z-10 w-full max-w-lg`}>
-                <div className='mb-4 flex items-start justify-between gap-3'>
-                  <div>
-                    <h3 className='text-lg font-semibold text-slate-900 dark:text-slate-100'>
-                      {t('categories.editModalTitle')}
-                    </h3>
-                    <p className='mt-1 text-sm text-slate-600 dark:text-slate-400'>
-                      {t('categories.editModalSubtitle')}
-                    </p>
-                  </div>
-                  <ActionButton type='button' variant='secondary' onClick={cancelEdit}>
-                    {t('common.close')}
-                  </ActionButton>
-                </div>
+            <Field label={t('categories.color')}>
+              <input
+                type='color'
+                className='h-11 w-full cursor-pointer rounded-xl border border-line bg-surface-muted px-2'
+                value={editingColor}
+                onChange={(event) => setEditingColor(event.target.value)}
+              />
+            </Field>
 
-                <form className='grid gap-3 sm:grid-cols-2' onSubmit={onUpdate}>
-                  <div className='sm:col-span-2'>
-                    <label className={financeUi.label}>{t('categories.name')}</label>
-                    <input
-                      className={financeUi.input}
-                      value={editingName}
-                      onChange={(event) => setEditingName(event.target.value)}
-                      required
-                    />
-                  </div>
+            <Field label={t('categories.type')}>
+              <input
+                className={financeUi.input}
+                value={editingCategory.type === 'income' ? t('dashboard.income') : t('dashboard.expense')}
+                disabled
+              />
+            </Field>
 
-                  <div>
-                    <label className={financeUi.label}>{t('categories.color')}</label>
-                    <input
-                      type='color'
-                      className='h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-2 dark:border-slate-700 dark:bg-slate-800/50'
-                      value={editingColor}
-                      onChange={(event) => setEditingColor(event.target.value)}
-                    />
-                  </div>
+            {editError ? (
+              <p role='alert' className={`${financeUi.errorBanner} sm:col-span-2`}>
+                {editError}
+              </p>
+            ) : null}
 
-                  <div>
-                    <label className={financeUi.label}>{t('categories.type')}</label>
-                    <input
-                      className={financeUi.input}
-                      value={editingCategory.type === 'income' ? t('dashboard.income') : t('dashboard.expense')}
-                      disabled
-                    />
-                  </div>
-
-                  <div className='sm:col-span-2 flex flex-wrap justify-end gap-2'>
-                    <ActionButton type='button' variant='secondary' onClick={cancelEdit}>
-                      {t('common.cancel')}
-                    </ActionButton>
-                    <ActionButton type='submit' variant='primary' disabled={isUpdating}>
-                      {isUpdating ? t('common.saving') : t('common.save')}
-                    </ActionButton>
-                  </div>
-                </form>
-              </section>
-            </div>,
-            document.body,
-          )
-        : null}
+            <div className='sm:col-span-2 flex flex-wrap justify-end gap-2'>
+              <Button type='button' variant='secondary' onClick={cancelEdit}>
+                {t('common.cancel')}
+              </Button>
+              <Button type='submit' variant='primary' disabled={isUpdating}>
+                {isUpdating ? t('common.saving') : t('common.save')}
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      ) : null}
 
       <DeleteConfirmDialog
         isOpen={Boolean(deleteTarget)}
@@ -303,8 +285,9 @@ export function CategoriesManager() {
         cancelLabel={t('common.cancel')}
         closeLabel={t('common.close')}
         isSubmitting={isDeleting}
+        error={deleteError}
         onCancel={() => {
-          if (isDeleting) return;
+          setDeleteError(null);
           setDeleteTarget(null);
         }}
         onConfirm={onDeleteConfirm}

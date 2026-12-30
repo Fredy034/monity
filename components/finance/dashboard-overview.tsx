@@ -13,15 +13,18 @@ import { SmartInsights } from '@/components/finance/smart-insights';
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
+import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
 import { apiJson, apiRequest } from '@/lib/api-client';
-import { localDateOnly, localFinancePeriod } from '@/lib/finance/dates';
+import { formatDateOnly, localDateOnly, localFinancePeriod } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import type { DashboardComparisons } from '@/lib/finance/dashboard-analytics';
 import { buildDeterministicInsights } from '@/lib/finance/insights';
 import type { AiInsightResult } from '@/lib/finance/ai-insights';
 import { parseFinancePeriodParams, type FinancePeriod } from '@/lib/finance/period';
 import { useDashboardExport } from '@/lib/finance/use-dashboard-export';
+import { localizeCategories } from '@/lib/i18n/category-names';
 import { useI18n } from '@/lib/i18n/client';
 import { usePendingAction } from '@/lib/use-pending-action';
 
@@ -77,6 +80,7 @@ type Category = {
   name: string;
   type: 'income' | 'expense';
   color: string | null;
+  is_system: boolean;
 };
 
 const QUICK_ADD_STORAGE_KEY = 'monity.dashboard.quickAddOpen';
@@ -86,7 +90,7 @@ export function DashboardOverview() {
   const { shouldMask } = useFinancialPrivacy();
   const { addToast } = useToast();
   const { exportDashboardToPDF } = useDashboardExport();
-  const [data, setData] = useState<DashboardPayload | null>(null);
+  const [payloadData, setPayloadData] = useState<DashboardPayload | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -112,10 +116,36 @@ export function DashboardOverview() {
   const [description, setDescription] = useState('');
   const [transactionDate, setTransactionDate] = useState(() => localDateOnly());
   const { isPending: isSubmitting, run: runSubmit } = usePendingAction();
+  const [areChartsOpen, setAreChartsOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [hasLoadedQuickAddPreference, setHasLoadedQuickAddPreference] = useState(false);
 
   const filteredCategories = useMemo(() => categories.filter((item) => item.type === txType), [categories, txType]);
+  // The dashboard route sends stored names. The category list has them in the active language.
+  const data = useMemo(() => {
+    if (!payloadData) return null;
+    const names = new Map(categories.map((category) => [category.id, category.name]));
+    const withName = <T extends { category_id: string; category_name: string }>(item: T): T => ({
+      ...item,
+      category_name: names.get(item.category_id) ?? item.category_name,
+    });
+    return {
+      ...payloadData,
+      spending_by_category: payloadData.spending_by_category.map(withName),
+      budgets: payloadData.budgets.map(withName),
+      charts: {
+        ...payloadData.charts,
+        spending_by_category: payloadData.charts.spending_by_category.map(withName),
+        category_spending_trend: {
+          ...payloadData.charts.category_spending_trend,
+          series: payloadData.charts.category_spending_trend.series.map((series) => ({
+            ...series,
+            categoryName: names.get(series.categoryId) ?? series.categoryName,
+          })),
+        },
+      },
+    };
+  }, [categories, payloadData]);
   const defaultCurrency = data?.selected_currency ?? data?.accounts[0]?.currency ?? 'USD';
   const deterministicInsights = useMemo(() => {
     if (!data) return [];
@@ -197,7 +227,7 @@ export function DashboardOverview() {
     try {
       const payload = await apiJson<{ data: DashboardPayload }>(`/api/dashboard?${query.toString()}`);
       if (requestId !== dashboardRequestIdRef.current) return;
-      setData(payload.data);
+      setPayloadData(payload.data);
       setLoadError(null);
     } catch (reason) {
       if (requestId !== dashboardRequestIdRef.current) return;
@@ -208,9 +238,7 @@ export function DashboardOverview() {
   }, [errorText, selectedAccountScope, selectedCurrency, selectedMonth, selectedYear, t]);
 
   useEffect(() => {
-    setSelectedPeriod(
-      parseFinancePeriodParams(new URLSearchParams(window.location.search), localFinancePeriod()),
-    );
+    setSelectedPeriod(parseFinancePeriodParams(new URLSearchParams(window.location.search), localFinancePeriod()));
     setHasLoadedPeriodFromUrl(true);
   }, []);
 
@@ -225,7 +253,7 @@ export function DashboardOverview() {
   const fetchCategories = useCallback(async () => {
     try {
       const payload = await apiJson<{ data?: Category[] }>('/api/categories');
-      setCategories(payload.data ?? []);
+      setCategories(localizeCategories(payload.data ?? [], t));
     } catch (reason) {
       addToast({
         title: t('dashboard.loadCategoriesErrorTitle'),
@@ -358,10 +386,7 @@ export function DashboardOverview() {
   }
 
   const loadErrorBanner = loadError ? (
-    <div
-      role='alert'
-      className={`${financeUi.errorBanner} flex flex-wrap items-center justify-between gap-3`}
-    >
+    <div role='alert' className={`${financeUi.errorBanner} flex flex-wrap items-center justify-between gap-3`}>
       <p>{loadError}</p>
       <button
         type='button'
@@ -393,35 +418,62 @@ export function DashboardOverview() {
         aria-busy={isRefreshing}
       >
         <section className={financeUi.formCard}>
-          <div className='flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
-            <div className='min-w-0'>
-              <h2 className={financeUi.sectionTitle}>{t('dashboard.actionsTitle')}</h2>
-              <p className='mt-1 text-sm text-slate-500 dark:text-slate-400'>{t('dashboard.actionsSubtitle')}</p>
+          <div className='flex flex-wrap items-end gap-3'>
+            <div className='w-full sm:w-auto'>
+              <p className='mb-2 text-sm font-medium text-content-muted'>{t('dashboard.period')}</p>
+              <PeriodNavigator
+                value={selectedPeriod}
+                availableYears={data.charts.available_years}
+                locale={locale}
+                onChange={setSelectedPeriod}
+              />
             </div>
-            <div className='grid w-full grid-cols-1 gap-2 min-[480px]:grid-cols-2 sm:w-auto'>
-              <button
-                type='button'
-                className={`${financeUi.secondaryButton} w-full sm:w-auto`}
-                onClick={() => setIsQuickAddOpen((value) => !value)}
+            <Field className='min-w-40 flex-[1.4]' label={t('dashboard.accountScope')}>
+              <StyledSelect
+                value={selectedAccountScope}
+                onChange={(event) => setSelectedAccountScope(event.target.value)}
+              >
+                <option value='all'>{t('dashboard.allAccounts')}</option>
+                {data.accounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+              </StyledSelect>
+            </Field>
+            <Field className='min-w-24 flex-1' label={t('dashboard.currencyScope')}>
+              <StyledSelect
+                value={defaultCurrency}
+                onChange={(event) => setSelectedCurrency(event.target.value)}
+                disabled={selectedAccountScope !== 'all'}
+              >
+                {[...new Set(data.accounts.map((account) => account.currency))].sort().map((currency) => (
+                  <option key={currency} value={currency}>
+                    {currency}
+                  </option>
+                ))}
+              </StyledSelect>
+            </Field>
+            <div className='flex w-full flex-col gap-2 sm:flex-row xl:w-auto'>
+              <Button
+                variant='primary'
                 aria-expanded={isQuickAddOpen}
+                onClick={() => setIsQuickAddOpen((value) => !value)}
               >
                 {isQuickAddOpen ? t('dashboard.hideQuickAdd') : t('dashboard.showQuickAdd')}
-              </button>
-              <button
-                type='button'
-                className={`${financeUi.secondaryButton} w-full sm:w-auto`}
-                onClick={handleExport}
-                disabled={isExporting}
-              >
+              </Button>
+              <Button onClick={handleExport} disabled={isExporting}>
                 {isExporting ? t('dashboard.exporting') : t('dashboard.exportPDF')}
-              </button>
+              </Button>
             </div>
           </div>
 
           {isQuickAddOpen ? (
-            <form className='mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-6' onSubmit={onAddTransaction}>
-              <div>
-                <label className={financeUi.label}>{t('dashboard.type')}</label>
+            <form
+              className='mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2 xl:grid-cols-6'
+              onSubmit={onAddTransaction}
+            >
+              <Field label={t('dashboard.type')}>
                 <StyledSelect
                   value={txType}
                   onChange={(event) => {
@@ -432,9 +484,8 @@ export function DashboardOverview() {
                   <option value='expense'>{t('dashboard.expense')}</option>
                   <option value='income'>{t('dashboard.income')}</option>
                 </StyledSelect>
-              </div>
-              <div>
-                <label className={financeUi.label}>{t('dashboard.account')}</label>
+              </Field>
+              <Field label={t('dashboard.account')}>
                 <StyledSelect value={quickAddAccountId} onChange={(event) => setQuickAddAccountId(event.target.value)}>
                   {data.accounts.map((account) => (
                     <option key={account.id} value={account.id}>
@@ -442,9 +493,8 @@ export function DashboardOverview() {
                     </option>
                   ))}
                 </StyledSelect>
-              </div>
-              <div>
-                <label className={financeUi.label}>{t('dashboard.category')}</label>
+              </Field>
+              <Field label={t('dashboard.category')}>
                 <StyledSelect value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
                   {filteredCategories.map((category) => (
                     <option key={category.id} value={category.id}>
@@ -452,9 +502,8 @@ export function DashboardOverview() {
                     </option>
                   ))}
                 </StyledSelect>
-              </div>
-              <div>
-                <label className={financeUi.label}>{t('dashboard.amount')}</label>
+              </Field>
+              <Field label={t('dashboard.amount')}>
                 <input
                   type='number'
                   step='0.01'
@@ -467,9 +516,8 @@ export function DashboardOverview() {
                   }}
                   required
                 />
-              </div>
-              <div>
-                <label className={financeUi.label}>{t('dashboard.date')}</label>
+              </Field>
+              <Field label={t('dashboard.date')}>
                 <input
                   type='date'
                   className={financeUi.input}
@@ -477,21 +525,20 @@ export function DashboardOverview() {
                   onChange={(event) => setTransactionDate(event.target.value)}
                   required
                 />
-              </div>
-              <div className='flex items-end'>
+              </Field>
+              <div className='order-last flex items-end xl:order-none'>
                 <button type='submit' className={`${financeUi.primaryButton} w-full`} disabled={isSubmitting}>
                   {isSubmitting ? t('dashboard.saving') : t('dashboard.add')}
                 </button>
               </div>
-              <div className='sm:col-span-2 xl:col-span-6'>
-                <label className={financeUi.label}>{t('dashboard.description')}</label>
+              <Field className='sm:col-span-2 xl:col-span-6' label={t('dashboard.description')}>
                 <input
                   className={financeUi.input}
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                   placeholder={t('dashboard.descriptionPlaceholder')}
                 />
-              </div>
+              </Field>
               {formError ? (
                 <p role='alert' className={`${financeUi.errorBanner} sm:col-span-2 xl:col-span-6`}>
                   {formError}
@@ -501,138 +548,48 @@ export function DashboardOverview() {
           ) : null}
         </section>
 
-        <section className='grid gap-4'>
-          {data.currency_summaries.map((summary) => (
-            <article key={summary.currency} className={`${financeUi.formCard} space-y-3`}>
-              <h2 className={financeUi.sectionTitle}>{summary.currency}</h2>
-              <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-4'>
-                <StatCard label={t('dashboard.totalBalance')} value={summary.total_balance} currency={summary.currency} locale={locale} highlight='text-emerald-600' />
-                <StatCard label={t('dashboard.incomeMonth')} value={summary.month_income} currency={summary.currency} locale={locale} highlight='text-cyan-600' />
-                <StatCard label={t('dashboard.expenseMonth')} value={summary.month_expense} currency={summary.currency} locale={locale} highlight='text-rose-600' />
-                <StatCard label={t('dashboard.netMonth')} value={summary.month_net} currency={summary.currency} locale={locale} highlight={summary.month_net >= 0 ? 'text-emerald-600' : 'text-rose-600'} />
-              </div>
-            </article>
-          ))}
-        </section>
-
-        <section className={financeUi.formCard}>
-          <div className='flex flex-wrap items-end justify-between gap-3'>
-            <div>
-              <label className={financeUi.label}>{t('dashboard.period')}</label>
-              <PeriodNavigator
-                value={selectedPeriod}
-                availableYears={data.charts.available_years}
+        {data.currency_summaries.map((summary) => (
+          <section key={summary.currency} aria-label={summary.currency}>
+            {data.currency_summaries.length > 1 ? (
+              <h2 className={`${financeUi.sectionTitle} mb-2`}>{summary.currency}</h2>
+            ) : null}
+            <div className='grid grid-cols-2 gap-3 xl:grid-cols-4'>
+              <StatCard
+                label={t('dashboard.totalBalance')}
+                value={summary.total_balance}
+                currency={summary.currency}
                 locale={locale}
-                onChange={setSelectedPeriod}
+                tone={summary.total_balance < 0 ? 'text-negative' : 'text-content'}
+                isMain
+              />
+              <StatCard
+                label={t('dashboard.netMonth')}
+                value={summary.month_net}
+                currency={summary.currency}
+                locale={locale}
+                tone={summary.month_net < 0 ? 'text-negative' : 'text-positive'}
+                isMain
+              />
+              <StatCard
+                label={t('dashboard.incomeMonth')}
+                value={summary.month_income}
+                currency={summary.currency}
+                locale={locale}
+                tone='text-positive'
+              />
+              <StatCard
+                label={t('dashboard.expenseMonth')}
+                value={summary.month_expense}
+                currency={summary.currency}
+                locale={locale}
+                tone='text-negative'
               />
             </div>
-            <div className='min-w-55 flex-[1.4]'>
-              <label className={financeUi.label}>{t('dashboard.accountScope')}</label>
-              <StyledSelect
-                value={selectedAccountScope}
-                onChange={(event) => setSelectedAccountScope(event.target.value)}
-              >
-                <option value='all'>{t('dashboard.allAccounts')}</option>
-                {data.accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-              </StyledSelect>
-            </div>
-            <div className='min-w-40 flex-1'>
-              <label className={financeUi.label}>{t('dashboard.currencyScope')}</label>
-              <StyledSelect
-                value={defaultCurrency}
-                onChange={(event) => setSelectedCurrency(event.target.value)}
-                disabled={selectedAccountScope !== 'all'}
-              >
-                {[...new Set(data.accounts.map((account) => account.currency))].sort().map((currency) => (
-                  <option key={currency} value={currency}>{currency}</option>
-                ))}
-              </StyledSelect>
-            </div>
-          </div>
-        </section>
-
-        <section className='grid gap-4 xl:grid-cols-[1.55fr_1fr]'>
-          <CategorySpendingTrendChart
-            trend={data.charts.category_spending_trend}
-            locale={locale}
-            currency={defaultCurrency}
-            title={t('dashboard.categoryTrendTitle')}
-            subtitle={t('dashboard.categoryTrendSubtitle')}
-            emptyText={t('dashboard.noCategoryTrendData')}
-          />
-          <SmartInsights
-            insights={deterministicInsights}
-            onGenerate={handleGenerateInsights}
-            isGenerating={isGeneratingInsights}
-            aiResult={aiInsightResult}
-            aiError={aiInsightError}
-            copy={{
-              title: t('dashboard.smartInsightsTitle'),
-              subtitle: t('dashboard.smartInsightsSubtitle'),
-              empty: t('dashboard.noInsights'),
-              generate: t('dashboard.generateDeeperAnalysis'),
-              generating: t('dashboard.generatingAnalysis'),
-              aiGenerated: t('dashboard.aiGenerated'),
-              
-              retry: t('common.retry'),
-            }}
-          />
-        </section>
-
-        {canRenderCharts ? (
-          <DashboardCharts
-            charts={data.charts}
-            locale={locale}
-            currency={defaultCurrency}
-            copy={{
-              income: t('dashboard.income'),
-              expenses: t('dashboard.expense'),
-              cumulative: t('dashboard.cumulativeBalanceLegend'),
-              incomeVsExpensesTitle: t('dashboard.incomeVsExpensesTitle'),
-              incomeVsExpensesSubtitle: t('dashboard.incomeVsExpensesSubtitle'),
-              cumulativeBalanceTitle: t('dashboard.cumulativeBalanceTitle'),
-              cumulativeBalanceSubtitle: t('dashboard.cumulativeBalanceSubtitle'),
-              spendingDistributionTitle: t('dashboard.spendingDistributionTitle'),
-              spendingDistributionSubtitle: t('dashboard.spendingDistributionSubtitle'),
-              expensesByAccountTitle: t('dashboard.expensesByAccountTitle'),
-              expensesByAccountSubtitle: t('dashboard.expensesByAccountSubtitle'),
-              noFlowData: t('dashboard.noFlowData'),
-              noCategoryData: t('dashboard.noCategoryChartData'),
-              noAccountExpenseData: t('dashboard.noAccountExpenseChartData'),
-            }}
-          />
-        ) : (
-          <section className='grid gap-4 xl:grid-cols-2'>
-            <div className={`${financeUi.formCard} h-72`} />
-            <div className={`${financeUi.formCard} h-72`} />
-            <div className={`${financeUi.formCard} h-72`} />
-            <div className={`${financeUi.formCard} h-72`} />
           </section>
-        )}
+        ))}
 
         <section className='grid gap-4 lg:grid-cols-2'>
-          <article className='grid grid-cols-1 gap-4'>
-            <div className={financeUi.formCard}>
-              <h2 className={financeUi.sectionTitle}>{t('dashboard.accountBalances')}</h2>
-              <div className='mt-3 space-y-2'>
-                {data.accounts.length === 0 ? (
-                  <div className={financeUi.emptyState}>{t('dashboard.noAccounts')}</div>
-                ) : null}
-                {data.accounts.map((item) => (
-                  <div key={item.id} className={financeUi.listRow}>
-                    <span className='font-medium text-slate-800 dark:text-slate-100'>{item.name}</span>
-                    <span className='max-w-full text-right break-all text-emerald-600'>
-                      {displayFinancialValue(formatMoney(item.current_balance, { locale, currency: item.currency }), shouldMask)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
+          <div className='grid grid-cols-1 content-start gap-4'>
             <div className={financeUi.formCard}>
               <h2 className={financeUi.sectionTitle}>{t('dashboard.budgetUsage')}</h2>
               <div className='mt-3 space-y-3'>
@@ -640,23 +597,29 @@ export function DashboardOverview() {
                   <div className={financeUi.emptyState}>{t('dashboard.noBudgets')}</div>
                 ) : null}
                 {data.budgets.map((item) => (
-                  <div
-                    key={item.id}
-                    className='rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm dark:border-slate-700 dark:bg-slate-800/30'
-                  >
+                  <div key={item.id} className='rounded-xl border border-line bg-surface-muted p-3 text-sm'>
                     <div className='flex flex-wrap items-center justify-between gap-2'>
-                      <span className='font-medium text-slate-900 dark:text-slate-100'>{item.category_name}</span>
+                      <span className='font-medium text-content'>{item.category_name}</span>
                       <span
-                        className={`max-w-full text-right break-all ${item.is_exceeded ? 'text-rose-600' : 'text-emerald-600'}`}
+                        className={`max-w-full text-right break-all ${item.is_exceeded ? 'font-semibold text-negative' : 'text-content-muted'}`}
                       >
-                        {displayFinancialValue(formatMoney(item.spent, { locale, currency: item.currency }), shouldMask)} /{' '}
-                        {displayFinancialValue(formatMoney(item.limit_amount, { locale, currency: item.currency }), shouldMask)}
+                        {displayFinancialValue(
+                          formatMoney(item.spent, { locale, currency: item.currency }),
+                          shouldMask,
+                        )}{' '}
+                        /{' '}
+                        {displayFinancialValue(
+                          formatMoney(item.limit_amount, { locale, currency: item.currency }),
+                          shouldMask,
+                        )}
                       </span>
                     </div>
-                    <div className='mt-2 h-2 rounded-full bg-slate-200 dark:bg-slate-700'>
+                    <div className='mt-2 h-2 rounded-full bg-line'>
                       <div
                         className={
-                          item.is_exceeded ? 'h-2 rounded-full bg-rose-500' : 'h-2 rounded-full bg-emerald-500'
+                          item.is_exceeded
+                            ? 'h-2 rounded-full bg-(--chart-expense)'
+                            : 'h-2 rounded-full bg-(--chart-balance)'
                         }
                         style={{ width: `${Math.min(item.utilization_percent, 100)}%` }}
                       />
@@ -665,7 +628,29 @@ export function DashboardOverview() {
                 ))}
               </div>
             </div>
-          </article>
+
+            <div className={financeUi.formCard}>
+              <h2 className={financeUi.sectionTitle}>{t('dashboard.accountBalances')}</h2>
+              <div className='mt-3 space-y-2'>
+                {data.accounts.length === 0 ? (
+                  <div className={financeUi.emptyState}>{t('dashboard.noAccounts')}</div>
+                ) : null}
+                {data.accounts.map((item) => (
+                  <div key={item.id} className={financeUi.listRow}>
+                    <span className='font-medium text-content'>{item.name}</span>
+                    <span
+                      className={`max-w-full text-right font-medium wrap-anywhere ${item.current_balance < 0 ? 'text-negative' : ''}`}
+                    >
+                      {displayFinancialValue(
+                        formatMoney(item.current_balance, { locale, currency: item.currency }),
+                        shouldMask,
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
 
           <div className={financeUi.formCard}>
             <h2 className={financeUi.sectionTitle}>{t('dashboard.recentTransactions')}</h2>
@@ -676,15 +661,17 @@ export function DashboardOverview() {
               {data.recent_transactions.map((item) => (
                 <div
                   key={item.id}
-                  className='grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-linear-to-r from-white to-slate-50/80 px-3 py-3 text-sm dark:border-slate-700 dark:from-slate-800/60 dark:to-slate-800/35 min-[420px]:grid-cols-[minmax(0,1fr)_auto] min-[420px]:items-center'
+                  className='grid min-w-0 gap-3 rounded-xl border border-line bg-surface-muted px-3 py-3 text-sm min-[420px]:grid-cols-[minmax(0,1fr)_auto] min-[420px]:items-center'
                 >
                   <div className='min-w-0'>
-                    <p className='font-medium text-slate-900 dark:text-slate-100'>
-                      {item.description || t('dashboard.noDescription')}
-                    </p>
+                    <p className='font-medium text-content'>{item.description || t('dashboard.noDescription')}</p>
                     <div className='mt-1 flex flex-wrap items-center gap-2'>
-                      <p className='text-xs text-slate-500 dark:text-slate-400'>{item.transaction_date}</p>
-                      {item.type === 'adjustment' ? t('transactions.adjustment') : item.type === 'transfer' ? (
+                      <p className='text-xs text-content-subtle'>{formatDateOnly(item.transaction_date, locale)}</p>
+                      {item.type === 'adjustment' ? (
+                        <span className='rounded-full border border-line bg-surface-muted px-2 py-0.5 text-xs font-medium text-content-muted'>
+                          {t('transactions.adjustment')}
+                        </span>
+                      ) : item.type === 'transfer' ? (
                         <span className='rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'>
                           {t('transactions.transfer')}
                         </span>
@@ -697,14 +684,18 @@ export function DashboardOverview() {
                     </div>
                   </div>
                   <span
-                    className={`max-w-full break-all font-semibold min-[420px]:text-right ${item.type === 'income' || (item.type === 'adjustment' && item.amount > 0) ? 'text-emerald-600' : item.type === 'transfer' ? 'text-sky-600' : 'text-rose-600'}`}
+                    className={`max-w-full break-all font-semibold min-[420px]:text-right ${item.type === 'income' || (item.type === 'adjustment' && item.amount > 0) ? 'text-positive' : item.type === 'transfer' ? 'text-transfer' : 'text-negative'}`}
                   >
                     {displayFinancialValue(
-                      `${item.type === 'income' || (item.type === 'adjustment' && item.amount > 0) ? '+' : item.type === 'transfer' ? '↔ ' : item.type === 'adjustment' ? '' : '-'}${formatMoney(item.amount, {
-                        locale,
-                        currency:
-                          data.accounts.find((account) => account.id === item.account_id)?.currency ?? defaultCurrency,
-                      })}`,
+                      `${item.type === 'income' || (item.type === 'adjustment' && item.amount > 0) ? '+' : item.type === 'transfer' ? '↔ ' : item.type === 'adjustment' ? '' : '-'}${formatMoney(
+                        item.amount,
+                        {
+                          locale,
+                          currency:
+                            data.accounts.find((account) => account.id === item.account_id)?.currency ??
+                            defaultCurrency,
+                        },
+                      )}`,
                       shouldMask,
                     )}
                   </span>
@@ -713,6 +704,72 @@ export function DashboardOverview() {
             </div>
           </div>
         </section>
+
+        <SmartInsights
+          insights={deterministicInsights}
+          onGenerate={handleGenerateInsights}
+          isGenerating={isGeneratingInsights}
+          aiResult={aiInsightResult}
+          aiError={aiInsightError}
+          copy={{
+            title: t('dashboard.smartInsightsTitle'),
+            subtitle: t('dashboard.smartInsightsSubtitle'),
+            empty: t('dashboard.noInsights'),
+            generate: t('dashboard.generateDeeperAnalysis'),
+            generating: t('dashboard.generatingAnalysis'),
+            aiGenerated: t('dashboard.aiGenerated'),
+
+            retry: t('common.retry'),
+          }}
+        />
+
+        <Button
+          className='w-full md:hidden'
+          aria-expanded={areChartsOpen}
+          onClick={() => setAreChartsOpen((value) => !value)}
+        >
+          {areChartsOpen ? t('dashboard.hideCharts') : t('dashboard.showCharts')}
+        </Button>
+        <div className={`${areChartsOpen ? '' : 'hidden'} space-y-4 md:block`}>
+          <CategorySpendingTrendChart
+            trend={data.charts.category_spending_trend}
+            locale={locale}
+            currency={defaultCurrency}
+            title={t('dashboard.categoryTrendTitle')}
+            subtitle={t('dashboard.categoryTrendSubtitle')}
+            emptyText={t('dashboard.noCategoryTrendData')}
+          />
+          {canRenderCharts ? (
+            <DashboardCharts
+              charts={data.charts}
+              locale={locale}
+              currency={defaultCurrency}
+              copy={{
+                income: t('dashboard.income'),
+                expenses: t('dashboard.expense'),
+                cumulative: t('dashboard.cumulativeBalanceLegend'),
+                incomeVsExpensesTitle: t('dashboard.incomeVsExpensesTitle'),
+                incomeVsExpensesSubtitle: t('dashboard.incomeVsExpensesSubtitle'),
+                cumulativeBalanceTitle: t('dashboard.cumulativeBalanceTitle'),
+                cumulativeBalanceSubtitle: t('dashboard.cumulativeBalanceSubtitle'),
+                spendingDistributionTitle: t('dashboard.spendingDistributionTitle'),
+                spendingDistributionSubtitle: t('dashboard.spendingDistributionSubtitle'),
+                expensesByAccountTitle: t('dashboard.expensesByAccountTitle'),
+                expensesByAccountSubtitle: t('dashboard.expensesByAccountSubtitle'),
+                noFlowData: t('dashboard.noFlowData'),
+                noCategoryData: t('dashboard.noCategoryChartData'),
+                noAccountExpenseData: t('dashboard.noAccountExpenseChartData'),
+              }}
+            />
+          ) : (
+            <section className='grid gap-4 xl:grid-cols-2'>
+              <div className={`${financeUi.formCard} h-72`} />
+              <div className={`${financeUi.formCard} h-72`} />
+              <div className={`${financeUi.formCard} h-72`} />
+              <div className={`${financeUi.formCard} h-72`} />
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -723,21 +780,27 @@ function StatCard({
   value,
   currency,
   locale,
-  highlight,
+  tone,
+  isMain = false,
 }: {
   label: string;
   value: number;
   currency: string;
   locale: string;
-  highlight: string;
+  tone: string;
+  /** Takes the full width on a phone. */
+  isMain?: boolean;
 }) {
   const { shouldMask } = useFinancialPrivacy();
 
   return (
-    <article className={`${financeUi.formCard} min-w-0`}>
-      <p className='text-xs uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400'>{label}</p>
-      <p className={`mt-2 max-w-full break-all text-xl font-semibold sm:text-2xl ${highlight}`}>
-        {displayFinancialValue(formatMoney(value, { locale, currency }), shouldMask)}
+    <article
+      className={`min-w-0 rounded-xl border border-line bg-surface p-3 shadow-sm sm:p-4 ${isMain ? 'col-span-2 sm:col-span-1' : ''}`}
+    >
+      <p className='text-sm text-content-muted'>{label}</p>
+      <p className={`mt-1 font-semibold wrap-anywhere sm:text-xl ${isMain ? 'text-2xl' : 'text-sm'} ${tone}`}>
+        {/* A plain space lets a long amount wrap before the currency instead of inside it. */}
+        {displayFinancialValue(formatMoney(value, { locale, currency }).replaceAll('\u00a0', ' '), shouldMask)}
       </p>
     </article>
   );
@@ -746,7 +809,7 @@ function StatCard({
 function CategoryBadge({ category, fallbackLabel }: { category?: Category; fallbackLabel: string }) {
   return (
     <span
-      className='inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200'
+      className='inline-flex items-center gap-1 rounded-full border border-line bg-surface-muted px-2 py-0.5 text-xs font-medium text-content-muted'
       title={category?.name}
     >
       <span className='h-1.5 w-1.5 rounded-full' style={{ backgroundColor: category?.color ?? '#94A3B8' }} />

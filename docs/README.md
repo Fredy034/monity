@@ -265,6 +265,14 @@ E[Sesión] -->|Perfil activo| F[Dashboard]
 
 En el primer acceso, [synchronizeUserProfile](../lib/insforge/session-policy.ts) inserta el perfil y lo lee en otra consulta. La política de lectura de [006](../insforge/migrations/006_security_remediations.sql) rechaza una inserción que devuelva la fila en la misma instrucción.
 
+### Componentes y colores
+
+Usa [Button](../components/ui/button.tsx) con las variantes primary, secondary y danger, [Field](../components/ui/field.tsx) para unir etiqueta, control y ayuda, y [Dialog](../components/ui/dialog.tsx) para cualquier ventana. Dialog usa el elemento nativo del navegador, que retiene el foco, se cierra con Escape y devuelve el foco al botón de origen.
+
+Los colores son variables semánticas de [globals.css](../app/globals.css), como surface, line, content, action, positive y negative. Cada una tiene un valor claro y otro oscuro, así que los componentes no necesitan clases dark:. Los gráficos usan las variables chart. [theme-script](../lib/theme/theme-script.ts) aplica el tema guardado antes de pintar la página.
+
+Las categorías incluidas se guardan en inglés. [category-names](../lib/i18n/category-names.ts) las traduce al mostrarlas y las personales conservan su nombre. Al añadir una categoría incluida, añade su traducción en systemCategories. Una prueba comprueba que ambos diccionarios tengan los mismos textos.
+
 ### Llamadas desde las pantallas
 
 Los componentes llaman a la API con [apiJson y apiRequest](../lib/api-client.ts), que convierten cualquier fallo en ApiError. [api-errors.ts](../lib/i18n/api-errors.ts) traduce los códigos sobre los que la persona puede actuar. Los demás usan el mensaje de la pantalla y nunca el texto del servidor. Al añadir un mensaje en [validation.ts](../lib/finance/validation.ts), añade su traducción. Una prueba lo exige. [usePendingAction](../lib/use-pending-action.ts) evita envíos duplicados.
@@ -310,7 +318,7 @@ El [panel](../app/api/dashboard/route.ts) separa monedas y filtra el análisis p
 
 ### Importación, privacidad y análisis
 
-El [formato CSV](../lib/finance/transaction-csv.ts) usa columnas separadas por comas. [Importar](../app/api/transactions/import/route.ts) valida hasta 500 filas, resuelve nombres y revisa duplicados antes de confirmar. [Exportar](../app/api/transactions/export/route.ts) recorre páginas con filtros. El [modo de privacidad](../components/finance/financial-privacy-provider.tsx) oculta cifras en pantalla. Los archivos conservan valores reales. Los PDF se preparan en el navegador con [exportación del panel](../lib/finance/use-dashboard-export.ts) y [de movimientos](../lib/finance/use-transaction-export.ts).
+El [formato CSV](../lib/finance/transaction-csv.ts) usa columnas separadas por comas. [Importar](../app/api/transactions/import/route.ts) valida hasta 500 filas, resuelve nombres y revisa duplicados antes de confirmar. [Exportar](../app/api/transactions/export/route.ts) recorre páginas con filtros. El [modo de privacidad](../components/finance/financial-privacy-provider.tsx) oculta cifras en pantalla. Los archivos conservan valores reales. Los PDF se preparan en el navegador con [exportación del panel](../lib/finance/use-dashboard-export.ts) y [de movimientos](../lib/finance/use-transaction-export.ts). Las categorías incluidas se aceptan por su nombre en inglés o en español. Si una categoría personal usa ese nombre en español, se elige la personal.
 
 [buildDeterministicInsights](../lib/finance/insights.ts) aplica reglas locales. Para análisis opcional, [POST insights](../app/api/insights/route.ts) exige currency además del período, recarga datos y consulta OpenRouter. [buildAiInsightPayload](../lib/finance/ai-insights.ts) selecciona resúmenes sin identificadores ni descripciones. [consume_ai_insight_quota](../insforge/migrations/006_security_remediations.sql) limita a diez solicitudes por usuario y hora.
 

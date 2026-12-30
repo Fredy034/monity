@@ -10,7 +10,7 @@ export function StyledSelect({ className, children, ...props }: StyledSelectProp
       <select {...props} className={`${financeUi.select} pr-10 ${className ?? ''}`}>
         {children}
       </select>
-      <span className='pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400'>
+      <span className='pointer-events-none absolute inset-y-0 right-3 flex items-center text-content-subtle'>
         <svg viewBox='0 0 20 20' className='h-4 w-4' aria-hidden='true'>
           <path
             d='M5.5 7.5 10 12l4.5-4.5'

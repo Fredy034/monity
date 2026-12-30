@@ -18,14 +18,14 @@ export async function GET() {
     client.database.from('budgets').select('category_id, period_month, limit_amount, currency').eq('user_id', userId),
     client.database.from('transactions').select('category_id, account_id, amount, type, transaction_date').eq('user_id', userId).eq('type', 'expense').gte('transaction_date', `${todayDateOnly('UTC').slice(0, 7)}-01`).lte('transaction_date', todayDateOnly('UTC')),
     client.database.from('accounts').select('id, currency').eq('user_id', userId),
-    client.database.from('categories').select('id, name').or(`user_id.eq.${userId},user_id.is.null`),
+    client.database.from('categories').select('id, name, is_system').or(`user_id.eq.${userId},user_id.is.null`),
     client.database.from('finance_reminder_dismissals').select('reminder_key').eq('user_id', userId),
   ]);
   const error = settingsRes.error ?? recurringRes.error ?? historyRes.error ?? occurrenceRes.error ?? budgetRes.error ?? transactionsRes.error ?? accountRes.error ?? categoryRes.error ?? dismissRes.error;
   if (error) return jsonError(500, 'REMINDERS_READ_FAILED', error.message);
   const settings = settingsRes.data ?? DEFAULT_FINANCE_REMINDER_SETTINGS;
   const accountCurrencies = new Map((accountRes.data ?? []).map((item) => [item.id, item.currency]));
-  const categoryNames = new Map((categoryRes.data ?? []).map((item) => [item.id, item.name]));
+  const categoryById = new Map((categoryRes.data ?? []).map((item) => [item.id, item]));
   const dismissed = new Set((dismissRes.data ?? []).map((item) => item.reminder_key));
   const reminders: Array<Record<string, unknown>> = [];
   const today = todayDateOnly('UTC');
@@ -63,10 +63,12 @@ export async function GET() {
       if (budget.period_month !== currentMonth) continue;
       const amount = Number(budget.limit_amount);
       const spent = spentByCategoryCurrency.get(`${budget.category_id}:${budget.currency}`) ?? 0;
-      for (const threshold of crossedBudgetThresholds(spent, amount, settings.budget_thresholds)) {
-        const key = `budget:${budget.category_id}:${budget.period_month}:${budget.currency}:${threshold}`;
-        if (!dismissed.has(key)) reminders.push({ key, kind: 'budget', date: currentMonth, name: categoryNames.get(budget.category_id) ?? '', category: categoryNames.get(budget.category_id) ?? '', currency: budget.currency, amount: spent, percent: Math.floor((spent / amount) * 100) });
-      }
+      // Only the highest threshold: reaching 100% also means that 80% was passed.
+      const threshold = crossedBudgetThresholds(spent, amount, settings.budget_thresholds).at(-1);
+      if (threshold === undefined) continue;
+      const key = `budget:${budget.category_id}:${budget.period_month}:${budget.currency}:${threshold}`;
+      const category = categoryById.get(budget.category_id);
+      if (!dismissed.has(key)) reminders.push({ key, kind: 'budget', date: currentMonth, name: category?.name ?? '', is_system: Boolean(category?.is_system), currency: budget.currency, amount: spent, percent: Math.floor((spent / amount) * 100) });
     }
   }
   reminders.sort((a, b) => String(a.date).localeCompare(String(b.date)));

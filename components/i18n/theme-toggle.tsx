@@ -1,5 +1,6 @@
 'use client';
 
+import { useI18n } from '@/lib/i18n/client';
 import { useTheme } from '@/lib/theme/theme-provider';
 import { useSyncExternalStore } from 'react';
 
@@ -13,17 +14,19 @@ function useIsMounted() {
 
 function ThemeToggleInner({ className }: { className?: string }) {
   const { theme, toggleTheme } = useTheme();
+  const { t } = useI18n();
+  const label = t(theme === 'light' ? 'common.useDarkTheme' : 'common.useLightTheme');
 
   return (
     <button
       type='button'
       onClick={toggleTheme}
-      className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-slate-600 dark:hover:bg-slate-700 ${className ?? ''}`}
-      aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-      title={theme === 'light' ? 'Dark mode' : 'Light mode'}
+      className={`inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-slate-600 dark:hover:bg-slate-700 ${className ?? ''}`}
+      aria-label={label}
+      title={label}
     >
       {theme === 'light' ? (
-        <svg className='h-5 w-5' fill='currentColor' viewBox='0 0 20 20'>
+        <svg className='h-5 w-5' fill='currentColor' viewBox='0 0 20 20' aria-hidden='true'>
           <path d='M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z' />
         </svg>
       ) : (
@@ -45,7 +48,8 @@ export function ThemeToggle({ className }: { className?: string }) {
   const isMounted = useIsMounted();
 
   if (!isMounted) {
-    return null;
+    // Same size as the button, so the header does not move when it appears.
+    return <span className={`inline-block h-11 w-11 ${className ?? ''}`} />;
   }
 
   return <ThemeToggleInner className={className} />;
