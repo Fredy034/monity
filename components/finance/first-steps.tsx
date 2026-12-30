@@ -24,9 +24,7 @@ export function FirstSteps() {
             <span
               aria-hidden='true'
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${
-                index === 0
-                  ? 'bg-action text-white'
-                  : 'bg-surface-muted text-content-muted'
+                index === 0 ? 'bg-action text-white' : 'bg-surface-muted text-content-muted'
               }`}
             >
               {index + 1}

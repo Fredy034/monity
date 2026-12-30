@@ -1,9 +1,9 @@
-import { jsPDF } from 'jspdf';
+import type { jsPDF } from 'jspdf';
 import { useCallback } from 'react';
 
 import { formatDateOnly, formatMonthLabel } from '@/lib/finance/dates';
 import { formatMoney } from '@/lib/finance/formatting';
-import { generateFilename } from '@/lib/finance/pdf-export';
+import { addPageNumbers, generateFilename, pdfText } from '@/lib/finance/pdf-export';
 
 export interface DashboardExportOptions {
   data: {
@@ -129,9 +129,9 @@ function addSmallLabel(pdf: jsPDF, label: string, x: number, y: number) {
 export function useDashboardExport() {
   const exportDashboardToPDF = useCallback(async (options: DashboardExportOptions) => {
     const { data, locale, t } = options;
+    const { jsPDF } = await import('jspdf');
     const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
     const margin = 12;
     const contentWidth = pageWidth - margin * 2;
     const defaultCurrency = data.charts.selected_currency || data.accounts[0]?.currency || 'USD';
@@ -148,7 +148,7 @@ export function useDashboardExport() {
     setText(pdf, '#0f172a');
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(20);
-    pdf.text(t('dashboard.exportTitle'), margin, y);
+    pdf.text(`Monity · ${t('nav.dashboard')}`, margin, y);
     y += 8;
 
     pdf.setFont('helvetica', 'normal');
@@ -262,7 +262,7 @@ export function useDashboardExport() {
         pdf.text(formatMoney(row.net, { locale, currency: defaultCurrency }), margin + contentWidth * 0.8, y + 4.4);
         y += rowHeight;
       });
-      y += 3;
+      y += 8;
     }
 
     y = addSectionTitle(pdf, t('dashboard.accountBalances'), y, margin);
@@ -278,7 +278,7 @@ export function useDashboardExport() {
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(9);
         setText(pdf, '#0f172a');
-        pdf.text(account.name, margin, y);
+        pdf.text(pdfText(account.name), margin, y);
         pdf.text(formatMoney(account.current_balance, { locale, currency: account.currency }), pageWidth - margin, y, {
           align: 'right',
         });
@@ -301,7 +301,7 @@ export function useDashboardExport() {
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(8.5);
         setText(pdf, '#0f172a');
-        pdf.text(budget.category_name, margin + 2, y + 3.8);
+        pdf.text(pdfText(budget.category_name), margin + 2, y + 3.8);
         pdf.text(
           `${formatMoney(budget.spent, { locale, currency: budget.currency })} / ${formatMoney(budget.limit_amount, {
             locale,
@@ -326,7 +326,7 @@ export function useDashboardExport() {
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(8.5);
         setText(pdf, '#0f172a');
-        pdf.text(item.category_name, margin, y);
+        pdf.text(pdfText(item.category_name), margin, y);
         pdf.text(`${item.percent.toFixed(1)}%`, pageWidth - margin - 44, y, { align: 'right' });
         pdf.text(formatMoney(item.spent, { locale, currency: defaultCurrency }), pageWidth - margin, y, {
           align: 'right',
@@ -346,7 +346,7 @@ export function useDashboardExport() {
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(8.5);
         setText(pdf, '#0f172a');
-        pdf.text(item.account_name, margin, y);
+        pdf.text(pdfText(item.account_name), margin, y);
         pdf.text(formatMoney(item.spent, { locale, currency: defaultCurrency }), pageWidth - margin, y, {
           align: 'right',
         });
@@ -367,7 +367,7 @@ export function useDashboardExport() {
         const amountText = transaction.type === 'transfer'
           ? `${formatMoney(transaction.amount, { locale, currency: accountCurrency })} → ${formatMoney(transaction.transfer_amount ?? transaction.amount, { locale, currency: accountMap.get(transaction.transfer_account_id ?? '')?.currency ?? accountCurrency })}`
           : `${transaction.type === 'income' || (transaction.type === 'adjustment' && transaction.amount > 0) ? '+' : transaction.type === 'adjustment' ? '' : '-'}${formatMoney(transaction.amount, { locale, currency: accountCurrency })}`;
-        const descriptionLines = pdf.splitTextToSize(description, titleWidth);
+        const descriptionLines = pdf.splitTextToSize(pdfText(description), titleWidth);
         const rowHeight = Math.max(descriptionLines.length * 4.2 + 3.5, 8);
         y = ensureSpace(pdf, y, rowHeight, margin);
 
@@ -382,22 +382,14 @@ export function useDashboardExport() {
         pdf.text(formatDateOnly(transaction.transaction_date, locale), margin, y + 3.4);
         setText(pdf, '#0f172a');
         pdf.text(descriptionLines, margin + 38, y + 3.4);
-        pdf.text(amountText, pageWidth - margin, y + 3.4, {
+        pdf.text(pdfText(amountText), pageWidth - margin, y + 3.4, {
           align: 'right',
         });
         y += rowHeight;
       });
     }
 
-    const pageCount = pdf.getNumberOfPages();
-    for (let index = 1; index <= pageCount; index += 1) {
-      pdf.setPage(index);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8);
-      setText(pdf, '#64748b');
-      pdf.text(`Page ${index} of ${pageCount}`, pageWidth / 2, pageHeight - 6, { align: 'center' });
-    }
-
+    addPageNumbers(pdf, t('common.pageOf'));
     pdf.save(generateFilename('dashboard'));
   }, []);
 

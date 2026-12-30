@@ -59,8 +59,16 @@ export const API_ERROR_TEXT: Record<string, LocalizedText> = {
   TRANSACTION_NOT_FOUND: { en: 'This transaction no longer exists.', es: 'Esta transacción ya no existe.' },
 
   ACCOUNT_DELETE_BLOCKED: {
-    en: 'This account has transactions or recurring expenses. Delete or move them first.',
-    es: 'Esta cuenta tiene transacciones o gastos recurrentes. Elimínalos o muévelos primero.',
+    en: 'This account has transactions or recurring expenses. Archive it to keep your history.',
+    es: 'Esta cuenta tiene transacciones o gastos recurrentes. Archívala para conservar tu historial.',
+  },
+  ACCOUNT_HAS_ACTIVE_RECURRING: {
+    en: 'This account still pays recurring expenses. Pause them or move them to another account first.',
+    es: 'Esta cuenta todavía paga gastos recurrentes. Páusalos o pásalos a otra cuenta primero.',
+  },
+  ACCOUNT_ARCHIVED: {
+    en: 'The account of this recurring expense is archived. Restore it or choose another account.',
+    es: 'La cuenta de este gasto recurrente está archivada. Restáurala o elige otra cuenta.',
   },
   CATEGORY_DELETE_BLOCKED: {
     en: 'This category is used by transactions, budgets or recurring expenses. Change or delete them first.',

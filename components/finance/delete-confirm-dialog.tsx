@@ -17,6 +17,8 @@ type DeleteConfirmDialogProps = {
   isSubmitting?: boolean;
   /** Why the deletion was refused. Shown here because the page behind is covered. */
   error?: string | null;
+  /** What to do instead, such as archiving. Offered once the deletion is refused. */
+  alternative?: { label: string; onClick: () => void };
   onCancel: () => void;
   onConfirm: () => void;
 };
@@ -33,6 +35,7 @@ export function DeleteConfirmDialog({
   closeLabel,
   isSubmitting = false,
   error = null,
+  alternative,
   onCancel,
   onConfirm,
 }: DeleteConfirmDialogProps) {
@@ -56,9 +59,15 @@ export function DeleteConfirmDialog({
         <Button onClick={onCancel} disabled={isSubmitting} data-autofocus>
           {cancelLabel}
         </Button>
-        <Button variant='danger' onClick={onConfirm} disabled={isSubmitting}>
-          {confirmLabel}
-        </Button>
+        {error && alternative ? (
+          <Button variant='primary' onClick={alternative.onClick} disabled={isSubmitting}>
+            {alternative.label}
+          </Button>
+        ) : (
+          <Button variant='danger' onClick={onConfirm} disabled={isSubmitting}>
+            {confirmLabel}
+          </Button>
+        )}
       </div>
     </Dialog>
   );
