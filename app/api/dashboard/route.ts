@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { applyRecurringForUser } from '@/lib/finance/recurring';
-import { buildCategoryTrend, buildDashboardComparisons } from '@/lib/finance/dashboard-analytics';
+import { accumulateMonthlyBalance, buildCategoryTrend, buildDashboardComparisons } from '@/lib/finance/dashboard-analytics';
 import { signedAmount, type TransactionType } from '@/lib/finance/validation';
 import { jsonError } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
@@ -119,7 +119,7 @@ export async function GET(request: Request) {
     : requestedCurrency && requestedCurrency !== 'all'
       ? requestedCurrency.toUpperCase()
       : availableCurrencies[0] ?? 'USD';
-  if (requestedCurrency && requestedCurrency !== 'all' && !availableCurrencies.includes(requestedCurrency.toUpperCase())) {
+  if (requestedCurrency && requestedCurrency !== 'all' && availableCurrencies.length > 0 && !availableCurrencies.includes(requestedCurrency.toUpperCase())) {
     return jsonError(400, 'INVALID_CURRENCY_SCOPE', 'The selected currency is not available.');
   }
 
@@ -314,15 +314,17 @@ export async function GET(request: Request) {
   );
 
   const selectedAccountsOpeningBalance = selectedAccounts.reduce((sum, item) => sum + item.initial_balance, 0);
-  let runningBalance = selectedAccountsOpeningBalance + openingMovementBeforeSelectedYear;
+  // Each month's cumulative_balance already holds every movement, including income and expenses.
+  const accumulatedBalances = accumulateMonthlyBalance(
+    selectedAccountsOpeningBalance + openingMovementBeforeSelectedYear,
+    monthlyFlow.map((month) => month.cumulative_balance),
+  );
 
-  for (const month of monthlyFlow) {
-    runningBalance += month.net;
+  for (const [index, month] of monthlyFlow.entries()) {
     month.income = Number(month.income.toFixed(2));
     month.expense = Number(month.expense.toFixed(2));
     month.net = Number(month.net.toFixed(2));
-    runningBalance += month.cumulative_balance;
-    month.cumulative_balance = Number(runningBalance.toFixed(2));
+    month.cumulative_balance = accumulatedBalances[index];
   }
 
   const spendingByCategory = Array.from(categorySpendingCurrentMonth.entries())

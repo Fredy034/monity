@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildCategoryTrend, buildDashboardComparisons } from '../../lib/finance/dashboard-analytics.ts';
+import {
+  accumulateMonthlyBalance,
+  buildCategoryTrend,
+  buildDashboardComparisons,
+} from '../../lib/finance/dashboard-analytics.ts';
 
 const categories = [
   { id: 'food', name: 'Food', color: '#06b6d4' },
@@ -61,4 +65,8 @@ test('calculates previous-month and recent-average comparisons without dividing 
   assert.equal(result.recentAverageExpense, 45);
   assert.equal(result.categoryPreviousMonth.food, 0);
   assert.equal(result.categoryRecentAverage.food, 45);
+});
+
+test('counts each monthly movement once so the last month matches the balance', () => {
+  assert.deepEqual(accumulateMonthlyBalance(100, [50, -20.25, 0]), [150, 129.75, 129.75]);
 });

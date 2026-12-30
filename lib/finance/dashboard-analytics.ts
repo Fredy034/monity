@@ -144,3 +144,12 @@ export function buildDashboardComparisons({
     categoryRecentAverage,
   };
 }
+
+/** Adds each month's full balance movement to the opening balance. */
+export function accumulateMonthlyBalance(openingBalance: number, monthlyMovements: number[]) {
+  let balance = openingBalance;
+  return monthlyMovements.map((movement) => {
+    balance += movement;
+    return Number(balance.toFixed(2));
+  });
+}
