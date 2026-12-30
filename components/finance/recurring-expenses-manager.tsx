@@ -6,10 +6,13 @@ import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog'
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
+import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
 import { apiJson, apiRequest } from '@/lib/api-client';
+import { formatDateOnly } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { formatDateOnlyInTimeZone } from '@/lib/finance/recurring';
+import { localizeCategories } from '@/lib/i18n/category-names';
 import { useI18n } from '@/lib/i18n/client';
 import { usePendingAction } from '@/lib/use-pending-action';
 
@@ -55,7 +58,7 @@ const COMMON_TIMEZONES = [
 ];
 
 type Account = { id: string; name: string; currency: string; is_active: boolean };
-type Category = { id: string; name: string; type: 'income' | 'expense' };
+type Category = { id: string; name: string; type: 'income' | 'expense'; is_system: boolean };
 
 type AmountHistory = {
   amount: number;
@@ -102,7 +105,7 @@ export function RecurringExpensesManager() {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('0');
   const [currency, setCurrency] = useState('');
-  const [timezone, setTimezone] = useState(() => getBrowserTimeZone());
+  const [timezone, setTimezone] = useState('UTC');
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [startDate, setStartDate] = useState(todayDateOnly());
@@ -120,6 +123,7 @@ export function RecurringExpensesManager() {
   const [editFrequency, setEditFrequency] = useState<RecurringExpense['frequency']>('monthly');
   const { isPending: isSavingEdit, run: runSaveEdit } = usePendingAction();
   const [deleteTarget, setDeleteTarget] = useState<RecurringExpense | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const { isPending: isDeleting, run: runDelete } = usePendingAction();
   const { isPending: isCreating, run: runCreate } = usePendingAction();
   const { isPending: isToggling, run: runToggle } = usePendingAction();
@@ -150,7 +154,7 @@ export function RecurringExpensesManager() {
       ]);
 
       setAccounts((accountsPayload.data ?? []).filter((row) => row.is_active));
-      setCategories(categoriesPayload.data ?? []);
+      setCategories(localizeCategories(categoriesPayload.data ?? [], t));
       setItems(recurringPayload.data ?? []);
       setError(null);
     } catch (reason) {
@@ -159,6 +163,11 @@ export function RecurringExpensesManager() {
       setIsLoading(false);
     }
   }, [reportError, t]);
+
+  // Set after hydration: the server does not know the time zone of the device.
+  useEffect(() => {
+    setTimezone(getBrowserTimeZone());
+  }, []);
 
   useEffect(() => {
     void load();
@@ -289,10 +298,11 @@ export function RecurringExpensesManager() {
     const target = deleteTarget;
 
     await runDelete(async () => {
+      setDeleteError(null);
       try {
         await apiRequest(`/api/recurring-expenses/${target.id}`, { method: 'DELETE' });
       } catch (reason) {
-        reportError(reason, t('recurring.deleteErrorTitle'), t('recurring.deleteFailed'));
+        setDeleteError(errorText(reason, t('recurring.deleteFailed')));
         return;
       }
 
@@ -306,8 +316,7 @@ export function RecurringExpensesManager() {
   return (
     <div className='space-y-6'>
       <form className={`${financeUi.formCard} grid gap-3 sm:grid-cols-2 xl:grid-cols-3`} onSubmit={onCreate}>
-        <div>
-          <label className={financeUi.label}>{t('recurring.name')}</label>
+        <Field label={t('recurring.name')}>
           <input
             className={financeUi.input}
             value={name}
@@ -315,9 +324,8 @@ export function RecurringExpensesManager() {
             placeholder={t('recurring.namePlaceholder')}
             required
           />
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('recurring.amount')}</label>
+        </Field>
+        <Field label={t('recurring.amount')}>
           <input
             type='number'
             step='0.01'
@@ -329,9 +337,8 @@ export function RecurringExpensesManager() {
             }}
             required
           />
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('recurring.currency')}</label>
+        </Field>
+        <Field label={t('recurring.currency')}>
           <StyledSelect
             value={
               currency || accounts.find((account) => account.id === (accountId || accounts[0]?.id))?.currency || 'USD'
@@ -344,9 +351,8 @@ export function RecurringExpensesManager() {
               </option>
             ))}
           </StyledSelect>
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('recurring.account')}</label>
+        </Field>
+        <Field label={t('recurring.account')}>
           <StyledSelect
             value={accountId || accounts[0]?.id || ''}
             onChange={(event) => setAccountId(event.target.value)}
@@ -357,9 +363,8 @@ export function RecurringExpensesManager() {
               </option>
             ))}
           </StyledSelect>
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('recurring.category')}</label>
+        </Field>
+        <Field label={t('recurring.category')}>
           <StyledSelect
             value={categoryId || expenseCategories[0]?.id || ''}
             onChange={(event) => setCategoryId(event.target.value)}
@@ -370,9 +375,8 @@ export function RecurringExpensesManager() {
               </option>
             ))}
           </StyledSelect>
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('recurring.startDate')}</label>
+        </Field>
+        <Field label={t('recurring.startDate')}>
           <input
             type='date'
             className={financeUi.input}
@@ -380,17 +384,20 @@ export function RecurringExpensesManager() {
             onChange={(event) => setStartDate(event.target.value)}
             required
           />
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('recurring.frequency')}</label>
-          <StyledSelect value={frequency} onChange={(event) => setFrequency(event.target.value as RecurringExpense['frequency'])}>
+        </Field>
+        <Field label={t('recurring.frequency')}>
+          <StyledSelect
+            value={frequency}
+            onChange={(event) => setFrequency(event.target.value as RecurringExpense['frequency'])}
+          >
             {(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] as const).map((value) => (
-              <option key={value} value={value}>{t(`recurring.frequency_${value}`)}</option>
+              <option key={value} value={value}>
+                {t(`recurring.frequency_${value}`)}
+              </option>
             ))}
           </StyledSelect>
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('recurring.timeZone')}</label>
+        </Field>
+        <Field label={t('recurring.timeZone')}>
           <StyledSelect value={timezone} onChange={(event) => setTimezone(event.target.value)}>
             {[...new Set([timezone, ...COMMON_TIMEZONES])].map((tz) => (
               <option key={tz} value={tz}>
@@ -398,7 +405,7 @@ export function RecurringExpensesManager() {
               </option>
             ))}
           </StyledSelect>
-        </div>
+        </Field>
         <div className='flex items-end sm:col-span-2 xl:col-span-3'>
           <button type='submit' className={`${financeUi.primaryButton} w-full sm:w-auto`} disabled={isCreating}>
             {isCreating ? t('common.saving') : t('recurring.add')}
@@ -428,43 +435,47 @@ export function RecurringExpensesManager() {
             <article key={item.id} className={`${financeUi.listCard} space-y-4`}>
               <div className='flex flex-wrap items-start justify-between gap-6 sm:gap-3'>
                 <div className='min-w-0 w-full sm:w-auto'>
-                  <p className='truncate font-semibold text-slate-900 dark:text-slate-100'>{item.name}</p>
-                  <p className='text-sm text-slate-600 dark:text-slate-400'>
+                  <p className='truncate font-semibold text-content'>{item.name}</p>
+                  <p className='text-sm text-content-muted'>
                     {t('recurring.amount')}:{' '}
                     {displayFinancialValue(
                       formatMoney(item.current_amount ?? 0, { locale, currency: sourceCurrency }),
                       shouldMask,
                     )}
                   </p>
-                  <p className='text-sm text-slate-600 dark:text-slate-400'>
+                  <p className='text-sm text-content-muted'>
                     {t('recurring.account')}: {account?.name ?? t('recurring.unknownAccount')} |{' '}
                     {t('recurring.category')}: {category?.name ?? t('recurring.unknownCategory')}
                   </p>
-                  <p className='text-sm text-slate-600 dark:text-slate-400'>
+                  <p className='text-sm text-content-muted'>
                     {t('recurring.frequency')}: {t(`recurring.frequency_${item.frequency}`)}
                   </p>
-                  <p className='text-sm text-slate-600 dark:text-slate-400'>
+                  <p className='text-sm text-content-muted'>
                     {t('recurring.sourceCurrency')}: {sourceCurrency} | {t('recurring.executionCurrency')}:{' '}
                     {accountCurrency}
                   </p>
-                  <p className='text-xs text-slate-500 dark:text-slate-400'>
+                  <p className='text-xs text-content-subtle'>
                     {isConverted ? t('recurring.convertAtExecution') : t('recurring.sameCurrencyExecution')}
                   </p>
-                  <p className='text-xs text-slate-500 dark:text-slate-400'>
+                  <p className='text-xs text-content-subtle'>
                     {t('recurring.timeZone')}: {item.timezone}
                   </p>
                 </div>
-                <div className='text-right text-sm text-slate-600 dark:text-slate-400 w-full sm:w-auto'>
-                  <span
-                    className={item.is_active ? financeUi.badge : `${financeUi.badge} border-amber-200 text-amber-700`}
-                  >
+                <div className='text-right text-sm text-content-muted w-full sm:w-auto'>
+                  <span className={item.is_active ? financeUi.badge : `${financeUi.badge} text-warning`}>
                     {item.is_active ? t('recurring.active') : t('recurring.paused')}
                   </span>
                   <p className='mt-2'>
-                    {t('recurring.nextCharge')}: {item.next_charge_date ?? t('recurring.notScheduled')}
+                    {t('recurring.nextCharge')}:{' '}
+                    {item.next_charge_date
+                      ? formatDateOnly(item.next_charge_date, locale)
+                      : t('recurring.notScheduled')}
                   </p>
                   <p>
-                    {t('recurring.lastGenerated')}: {item.last_generated_date ?? t('recurring.notGeneratedYet')}
+                    {t('recurring.lastGenerated')}:{' '}
+                    {item.last_generated_date
+                      ? formatDateOnly(item.last_generated_date, locale)
+                      : t('recurring.notGeneratedYet')}
                   </p>
                 </div>
               </div>
@@ -475,7 +486,7 @@ export function RecurringExpensesManager() {
                 </button>
                 <button
                   type='button'
-                  className={item.is_active ? financeUi.dangerButton : financeUi.secondaryButton}
+                  className={financeUi.secondaryButton}
                   onClick={() => onToggleActive(item)}
                   disabled={isToggling}
                 >
@@ -492,17 +503,15 @@ export function RecurringExpensesManager() {
               </div>
 
               {editingId === item.id ? (
-                <div className='grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/30 sm:grid-cols-2 xl:grid-cols-3'>
-                  <div>
-                    <label className={financeUi.label}>{t('recurring.name')}</label>
+                <div className='grid gap-3 rounded-2xl border border-line bg-surface-muted p-3 sm:grid-cols-2 xl:grid-cols-3'>
+                  <Field label={t('recurring.name')}>
                     <input
                       className={financeUi.input}
                       value={editName}
                       onChange={(event) => setEditName(event.target.value)}
                     />
-                  </div>
-                  <div>
-                    <label className={financeUi.label}>{t('recurring.amount')}</label>
+                  </Field>
+                  <Field label={t('recurring.amount')}>
                     <input
                       type='number'
                       step='0.01'
@@ -510,9 +519,8 @@ export function RecurringExpensesManager() {
                       value={editAmount}
                       onChange={(event) => setEditAmount(event.target.value)}
                     />
-                  </div>
-                  <div>
-                    <label className={financeUi.label}>{t('recurring.currency')}</label>
+                  </Field>
+                  <Field label={t('recurring.currency')}>
                     <StyledSelect value={editCurrency} onChange={(event) => setEditCurrency(event.target.value)}>
                       {currencyOptions.map((currencyOption) => (
                         <option key={currencyOption} value={currencyOption}>
@@ -520,18 +528,16 @@ export function RecurringExpensesManager() {
                         </option>
                       ))}
                     </StyledSelect>
-                  </div>
-                  <div>
-                    <label className={financeUi.label}>{t('recurring.amountEffectiveFrom')}</label>
+                  </Field>
+                  <Field label={t('recurring.amountEffectiveFrom')}>
                     <input
                       type='date'
                       className={financeUi.input}
                       value={editAmountEffectiveFrom}
                       onChange={(event) => setEditAmountEffectiveFrom(event.target.value)}
                     />
-                  </div>
-                  <div>
-                    <label className={financeUi.label}>{t('recurring.account')}</label>
+                  </Field>
+                  <Field label={t('recurring.account')}>
                     <StyledSelect value={editAccountId} onChange={(event) => setEditAccountId(event.target.value)}>
                       {accounts.map((accountRow) => (
                         <option key={accountRow.id} value={accountRow.id}>
@@ -539,9 +545,8 @@ export function RecurringExpensesManager() {
                         </option>
                       ))}
                     </StyledSelect>
-                  </div>
-                  <div>
-                    <label className={financeUi.label}>{t('recurring.category')}</label>
+                  </Field>
+                  <Field label={t('recurring.category')}>
                     <StyledSelect value={editCategoryId} onChange={(event) => setEditCategoryId(event.target.value)}>
                       {expenseCategories.map((categoryRow) => (
                         <option key={categoryRow.id} value={categoryRow.id}>
@@ -549,26 +554,28 @@ export function RecurringExpensesManager() {
                         </option>
                       ))}
                     </StyledSelect>
-                  </div>
-                  <div>
-                    <label className={financeUi.label}>{t('recurring.startDate')}</label>
+                  </Field>
+                  <Field label={t('recurring.startDate')}>
                     <input
                       type='date'
                       className={financeUi.input}
                       value={editStartDate}
                       onChange={(event) => setEditStartDate(event.target.value)}
                     />
-                  </div>
-                  <div>
-                    <label className={financeUi.label}>{t('recurring.frequency')}</label>
-                    <StyledSelect value={editFrequency} onChange={(event) => setEditFrequency(event.target.value as RecurringExpense['frequency'])}>
+                  </Field>
+                  <Field label={t('recurring.frequency')}>
+                    <StyledSelect
+                      value={editFrequency}
+                      onChange={(event) => setEditFrequency(event.target.value as RecurringExpense['frequency'])}
+                    >
                       {(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] as const).map((value) => (
-                        <option key={value} value={value}>{t(`recurring.frequency_${value}`)}</option>
+                        <option key={value} value={value}>
+                          {t(`recurring.frequency_${value}`)}
+                        </option>
                       ))}
                     </StyledSelect>
-                  </div>
-                  <div>
-                    <label className={financeUi.label}>{t('recurring.timeZone')}</label>
+                  </Field>
+                  <Field label={t('recurring.timeZone')}>
                     <StyledSelect value={editTimezone} onChange={(event) => setEditTimezone(event.target.value)}>
                       {[...new Set([editTimezone, ...COMMON_TIMEZONES])].map((tz) => (
                         <option key={tz} value={tz}>
@@ -576,7 +583,7 @@ export function RecurringExpensesManager() {
                         </option>
                       ))}
                     </StyledSelect>
-                  </div>
+                  </Field>
                   <div className='sm:col-span-2 xl:col-span-3 flex flex-wrap gap-2'>
                     <button
                       type='button'
@@ -594,26 +601,26 @@ export function RecurringExpensesManager() {
               ) : null}
 
               <div className='bg-transparent'>
-                <p className='mb-2 text-sm font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400'>
+                <p className='mb-2 text-sm font-semibold uppercase tracking-[0.12em] text-content-subtle'>
                   {t('recurring.amountHistory')}
                 </p>
                 {item.amount_history.length === 0 ? (
-                  <p className='text-sm text-slate-600 dark:text-slate-400'>{t('recurring.noHistory')}</p>
+                  <p className='text-sm text-content-muted'>{t('recurring.noHistory')}</p>
                 ) : (
                   <div className='space-y-2'>
                     {item.amount_history.map((history) => (
                       <div
                         key={`${history.effective_from}-${history.created_at}`}
-                        className='flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-linear-to-r from-white to-slate-50/80 px-3 py-2 text-sm dark:border-slate-700 dark:from-slate-800/70 dark:to-slate-800/45'
+                        className='flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-muted px-3 py-2 text-sm'
                       >
-                        <span className='text-slate-900 dark:text-slate-100'>
+                        <span className='text-content'>
                           {displayFinancialValue(
                             formatMoney(history.amount, { locale, currency: sourceCurrency }),
                             shouldMask,
                           )}
                         </span>
-                        <span className='text-xs text-slate-500 dark:text-slate-400'>
-                          {t('recurring.effectiveFrom')}: {history.effective_from}
+                        <span className='text-xs text-content-subtle'>
+                          {t('recurring.effectiveFrom')}: {formatDateOnly(history.effective_from, locale)}
                         </span>
                       </div>
                     ))}
@@ -636,8 +643,9 @@ export function RecurringExpensesManager() {
         cancelLabel={t('common.cancel')}
         closeLabel={t('common.close')}
         isSubmitting={isDeleting}
+        error={deleteError}
         onCancel={() => {
-          if (isDeleting) return;
+          setDeleteError(null);
           setDeleteTarget(null);
         }}
         onConfirm={onDeleteConfirm}

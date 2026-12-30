@@ -4,11 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
+import { PeriodNavigator } from '@/components/finance/period-navigator';
 import { StyledSelect } from '@/components/finance/styled-select';
 import { financeUi } from '@/components/finance/ui';
+import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
 import { apiJson, apiRequest } from '@/lib/api-client';
+import { formatMonthLabel, localFinancePeriod } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
+import type { FinancePeriod } from '@/lib/finance/period';
+import { localizeCategories } from '@/lib/i18n/category-names';
 import { useI18n } from '@/lib/i18n/client';
 import { usePendingAction } from '@/lib/use-pending-action';
 
@@ -26,12 +31,8 @@ type Category = {
   id: string;
   name: string;
   type: 'income' | 'expense';
+  is_system: boolean;
 };
-
-function currentMonthStart() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-}
 
 export function BudgetsManager() {
   const { t, locale, errorText } = useI18n();
@@ -40,13 +41,16 @@ export function BudgetsManager() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [periodMonth, setPeriodMonth] = useState(currentMonthStart());
+  // Set after mounting: the server does not know the month of the person's device.
+  const [period, setPeriod] = useState<FinancePeriod | null>(null);
+  const periodMonth = period ? `${period.year}-${String(period.month).padStart(2, '0')}-01` : null;
   const [categoryId, setCategoryId] = useState('');
   const [limitAmount, setLimitAmount] = useState('0');
   const [currency, setCurrency] = useState('USD');
   const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<Budget | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const { isPending: isDeleting, run: runDelete } = usePendingAction();
   const { isPending: isSaving, run: runSave } = usePendingAction();
 
@@ -62,6 +66,7 @@ export function BudgetsManager() {
   );
 
   const load = useCallback(async () => {
+    if (!periodMonth) return;
     setIsLoading(true);
     try {
       const [categoriesPayload, budgetsPayload, accountsPayload] = await Promise.all([
@@ -71,7 +76,7 @@ export function BudgetsManager() {
       ]);
 
       const accountData = (accountsPayload.data ?? []).filter((item) => item.is_active);
-      setCategories(categoriesPayload.data ?? []);
+      setCategories(localizeCategories(categoriesPayload.data ?? [], t));
       setBudgets(budgetsPayload.data ?? []);
       setAccounts(accountData);
       setCurrency((current) =>
@@ -86,6 +91,10 @@ export function BudgetsManager() {
       setIsLoading(false);
     }
   }, [periodMonth, reportError, t]);
+
+  useEffect(() => {
+    setPeriod(localFinancePeriod());
+  }, []);
 
   useEffect(() => {
     void load();
@@ -123,10 +132,11 @@ export function BudgetsManager() {
     const target = deleteTarget;
 
     await runDelete(async () => {
+      setDeleteError(null);
       try {
         await apiRequest(`/api/budgets/${target.id}`, { method: 'DELETE' });
       } catch (reason) {
-        reportError(reason, t('budgets.deleteErrorTitle'), t('budgets.deleteFailed'));
+        setDeleteError(errorText(reason, t('budgets.deleteFailed')));
         return;
       }
 
@@ -137,20 +147,30 @@ export function BudgetsManager() {
     });
   }
 
+  function categoryName(budget: Budget) {
+    return categories.find((item) => item.id === budget.category_id)?.name ?? t('budgets.unknownCategory');
+  }
+
+  function formatMonth(dateOnly: string) {
+    return `${formatMonthLabel(Number(dateOnly.slice(5, 7)), locale, 'long')} ${dateOnly.slice(0, 4)}`;
+  }
+
   return (
     <div className='space-y-6'>
-      <form className={`${financeUi.formCard} grid gap-3 sm:grid-cols-2 xl:grid-cols-4`} onSubmit={onSave}>
+      {period ? (
         <div>
-          <label className={financeUi.label}>{t('budgets.month')}</label>
-          <input
-            type='date'
-            className={financeUi.input}
-            value={periodMonth}
-            onChange={(event) => setPeriodMonth(event.target.value)}
+          <p className='mb-2 text-sm font-medium text-content-muted'>{t('budgets.month')}</p>
+          <PeriodNavigator
+            value={period}
+            availableYears={[period.year - 1, period.year + 1]}
+            locale={locale}
+            onChange={setPeriod}
           />
         </div>
-        <div>
-          <label className={financeUi.label}>{t('budgets.category')}</label>
+      ) : null}
+
+      <form className={`${financeUi.formCard} grid gap-3 sm:grid-cols-2 xl:grid-cols-4`} onSubmit={onSave}>
+        <Field label={t('budgets.category')}>
           <StyledSelect
             value={categoryId || expenseCategories[0]?.id || ''}
             onChange={(event) => setCategoryId(event.target.value)}
@@ -162,12 +182,12 @@ export function BudgetsManager() {
               </option>
             ))}
           </StyledSelect>
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('budgets.limitAmount')}</label>
+        </Field>
+        <Field label={t('budgets.limitAmount')}>
           <input
             type='number'
             step='0.01'
+            min='0.01'
             className={financeUi.input}
             value={limitAmount}
             onChange={(event) => setLimitAmount(event.target.value)}
@@ -176,15 +196,16 @@ export function BudgetsManager() {
             }}
             required
           />
-        </div>
-        <div>
-          <label className={financeUi.label}>{t('budgets.currency')}</label>
+        </Field>
+        <Field label={t('budgets.currency')}>
           <StyledSelect value={currency} onChange={(event) => setCurrency(event.target.value)} required>
             {[...new Set(accounts.map((account) => account.currency))].sort().map((code) => (
-              <option key={code} value={code}>{code}</option>
+              <option key={code} value={code}>
+                {code}
+              </option>
             ))}
           </StyledSelect>
-        </div>
+        </Field>
         <div className='flex items-end'>
           <button type='submit' className={`${financeUi.primaryButton} w-full`} disabled={isSaving}>
             {isSaving ? t('common.saving') : t('budgets.save')}
@@ -204,19 +225,20 @@ export function BudgetsManager() {
       <div className='space-y-3'>
         {!isLoading && budgets.length === 0 ? <div className={financeUi.emptyState}>{t('budgets.empty')}</div> : null}
         {budgets.map((budget) => {
-          const category = categories.find((item) => item.id === budget.category_id);
           return (
             <article
               key={budget.id}
               className={`${financeUi.listCard} flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`}
             >
               <div className='min-w-0'>
-                <p className='font-semibold text-slate-900'>{category?.name ?? t('budgets.unknownCategory')}</p>
-                <p className='text-sm text-slate-600'>{budget.period_month}</p>
+                <p className='font-semibold'>{categoryName(budget)}</p>
               </div>
               <div className='flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start'>
-                <p className='font-semibold text-amber-600'>
-                  {displayFinancialValue(formatMoney(budget.limit_amount, { locale, currency: budget.currency }), shouldMask)}
+                <p className='font-semibold text-content'>
+                  {displayFinancialValue(
+                    formatMoney(budget.limit_amount, { locale, currency: budget.currency }),
+                    shouldMask,
+                  )}
                 </p>
                 <button
                   type='button'
@@ -238,13 +260,14 @@ export function BudgetsManager() {
         description={t('budgets.deleteConfirmDescription')}
         impact={t('budgets.deleteConfirmImpact')}
         resourceLabel={t('budgets.deleteConfirmResourceLabel')}
-        resourceName={deleteTarget ? `${deleteTarget.period_month}` : ''}
+        resourceName={deleteTarget ? `${categoryName(deleteTarget)} · ${formatMonth(deleteTarget.period_month)}` : ''}
         confirmLabel={isDeleting ? t('budgets.deleteInProgress') : t('budgets.deleteConfirmAction')}
         cancelLabel={t('common.cancel')}
         closeLabel={t('common.close')}
         isSubmitting={isDeleting}
+        error={deleteError}
         onCancel={() => {
-          if (isDeleting) return;
+          setDeleteError(null);
           setDeleteTarget(null);
         }}
         onConfirm={onDeleteConfirm}

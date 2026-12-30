@@ -13,6 +13,8 @@ import { SessionExpiredNotice } from '@/components/finance/session-expired-notic
 import { financeUi } from '@/components/finance/ui';
 import { LanguageSwitcher } from '@/components/i18n/language-switcher';
 import { ThemeToggle } from '@/components/i18n/theme-toggle';
+import { Button } from '@/components/ui/button';
+import { Modal } from '@/components/ui/dialog';
 
 type FinanceShellAccount = {
   email?: string;
@@ -58,7 +60,7 @@ export function FinanceShell({
     <main className={financeUi.shellBackground}>
       <div className='mx-auto w-full max-w-7xl'>
         <section className={`${financeUi.panel} min-w-0`}>
-          <div className='flex min-w-0 items-center justify-between gap-2 border-b border-slate-200 pb-4 dark:border-slate-700 sm:gap-4'>
+          <div className='flex min-w-0 items-center justify-between gap-2 border-b border-line pb-4 sm:gap-4'>
             <div className='flex shrink-0 items-center'>
               <Image
                 src='/monity-icon.png'
@@ -77,17 +79,15 @@ export function FinanceShell({
                 className='hidden h-auto w-36 sm:block dark:brightness-0 dark:invert'
               />
             </div>
-            <div className='flex min-w-0 h-10 items-center gap-1.5 sm:gap-2'>
-              <LanguageSwitcher className='dark:text-slate-300' />
-              <ThemeToggle className='lg:mr-1' />
-              <button
-                type='button'
-                className='inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/30 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-700 dark:hover:text-slate-100 sm:px-3 lg:ml-1 lg:hidden'
-                onClick={() => setIsSidebarOpen(true)}
-                aria-label={t('nav.openNavigation')}
-              >
+            <div className='flex min-w-0 items-center gap-2'>
+              <div className='hidden items-center gap-2 lg:flex'>
+                <LanguageSwitcher />
+                <ThemeToggle />
+              </div>
+              <FinanceReminders />
+              <Button className='lg:hidden' aria-haspopup='dialog' onClick={() => setIsSidebarOpen(true)}>
                 {t('common.menu')}
-              </button>
+              </Button>
               <div className='hidden lg:block'>
                 <SidebarAccountSection
                   email={account?.email}
@@ -99,7 +99,7 @@ export function FinanceShell({
             </div>
           </div>
 
-          <nav className='hidden items-center gap-1 overflow-x-auto border-b border-slate-200 py-2 dark:border-slate-700 lg:flex'>
+          <nav className='hidden items-center gap-1 overflow-x-auto border-b border-line py-2 lg:flex'>
             {links.map((item) => (
               <Link
                 key={item.href}
@@ -109,7 +109,7 @@ export function FinanceShell({
                 className={`whitespace-nowrap rounded-lg border px-3 py-2 text-sm font-medium transition ${
                   isActive(item.href)
                     ? 'border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    : 'border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700/50 dark:hover:text-slate-100'
+                    : 'border-transparent text-content-muted hover:bg-surface-muted hover:text-content'
                 }`}
               >
                 {t(item.key)}
@@ -119,10 +119,8 @@ export function FinanceShell({
 
           <header className='mb-6 mt-5 flex flex-wrap items-start justify-between gap-4'>
             <div>
-              <h1 className='text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-50 sm:text-3xl'>
-                {title}
-              </h1>
-              {subtitle ? <p className='mt-2 text-sm text-slate-600 dark:text-slate-400'>{subtitle}</p> : null}
+              <h1 className='text-2xl font-semibold tracking-tight text-content sm:text-3xl'>{title}</h1>
+              {subtitle ? <p className='mt-2 text-sm text-content-muted'>{subtitle}</p> : null}
             </div>
             <div className='flex w-full flex-wrap items-center gap-1 sm:w-auto sm:justify-end'>
               {actions ? <div>{actions}</div> : null}
@@ -130,22 +128,17 @@ export function FinanceShell({
           </header>
 
           <SessionExpiredNotice />
-          <FinanceReminders />
-
           {children}
         </section>
       </div>
 
       {isSidebarOpen ? (
-        <div className='fixed inset-0 z-50 lg:hidden'>
-          <button
-            type='button'
-            className='absolute inset-0 bg-slate-900/35 backdrop-blur-[2px]'
-            onClick={closeSidebar}
-            aria-label={t('nav.closeNavigation')}
-          />
-
-          <aside className='absolute inset-y-0 left-0 flex w-[min(86vw,320px)] flex-col border-r border-slate-200 bg-white dark:bg-slate-900 dark:border-slate-700 p-4 shadow-[0_24px_80px_rgba(15,23,42,0.08)] dark:shadow-[0_24px_80px_rgba(0,0,0,0.3)]'>
+        <Modal
+          label={t('common.menu')}
+          onClose={closeSidebar}
+          className='m-0 h-dvh max-h-none w-[min(86vw,320px)] max-w-none border-r lg:hidden'
+        >
+          <div className='flex min-h-full flex-col p-4'>
             <div className='mb-2 flex items-center justify-between'>
               <Image
                 src='/monity-logo_black.png'
@@ -153,15 +146,9 @@ export function FinanceShell({
                 width={156}
                 height={42}
                 priority
-                className='h-auto w-32'
+                className='h-auto w-32 dark:brightness-0 dark:invert'
               />
-              <button
-                type='button'
-                className='inline-flex h-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 dark:bg-slate-800/30 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800/50 px-2.5 text-sm text-slate-600'
-                onClick={closeSidebar}
-              >
-                {t('common.close')}
-              </button>
+              <Button onClick={closeSidebar}>{t('common.close')}</Button>
             </div>
 
             <nav className='mt-1 mb-4 flex flex-col gap-1'>
@@ -170,25 +157,30 @@ export function FinanceShell({
                   key={item.href}
                   href={withLocale(item.href)}
                   onClick={closeSidebar}
-                aria-current={isActive(item.href) ? 'page' : undefined}
-                className={`rounded-xl border px-3 py-2 text-sm font-medium transition ${
-                  isActive(item.href)
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    : 'border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800'
-                }`}
+                  aria-current={isActive(item.href) ? 'page' : undefined}
+                  className={`flex min-h-11 items-center rounded-xl border px-3 text-sm font-medium transition ${
+                    isActive(item.href)
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      : 'border-transparent text-content-muted hover:bg-surface-muted hover:text-content'
+                  }`}
                 >
                   {t(item.key)}
                 </Link>
               ))}
             </nav>
 
+            <div className='mb-4 flex items-center justify-between gap-2'>
+              <LanguageSwitcher />
+              <ThemeToggle />
+            </div>
+
             <SidebarAccountSection
               email={account?.email}
               displayName={account?.displayName}
               avatarUrl={account?.avatarUrl}
             />
-          </aside>
-        </div>
+          </div>
+        </Modal>
       ) : null}
     </main>
   );

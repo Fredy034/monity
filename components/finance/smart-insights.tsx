@@ -40,23 +40,23 @@ export function SmartInsights({
     <article className={`${financeUi.formCard} min-w-0`}>
       <header className='mb-3'>
         <h2 className={financeUi.sectionTitle}>{copy.title}</h2>
-        <p className='mt-1 text-sm text-slate-500 dark:text-slate-400'>{copy.subtitle}</p>
+        <p className='mt-1 text-sm text-content-subtle'>{copy.subtitle}</p>
       </header>
       <div className='space-y-2'>
         {insights.length > 0 ? (
           insights.map((insight) => (
             <div key={insight.id} className={`rounded-xl border p-3 ${tone[insight.severity]}`}>
               <div className='flex items-start gap-2'>
-                <span aria-hidden='true'>{insight.severity === 'warning' ? '!' : insight.severity === 'positive' ? '✓' : 'i'}</span>
+                <span aria-hidden='true'>
+                  {insight.severity === 'warning' ? '!' : insight.severity === 'positive' ? '✓' : 'i'}
+                </span>
                 <div>
-                  <h3 className='text-sm font-semibold text-slate-900 dark:text-slate-100'>
-                    {maskFinancialText(insight.title, shouldMask)}
-                  </h3>
-                  <p className='mt-1 text-sm text-slate-600 dark:text-slate-300'>
+                  <h3 className='text-sm font-semibold text-content'>{maskFinancialText(insight.title, shouldMask)}</h3>
+                  <p className='mt-1 text-sm text-content-muted'>
                     {maskFinancialText(insight.description, shouldMask)}
                   </p>
                   {insight.action ? (
-                    <p className='mt-1 text-xs font-medium text-slate-700 dark:text-slate-200'>
+                    <p className='mt-1 text-xs font-medium text-content-muted'>
                       {maskFinancialText(insight.action, shouldMask)}
                     </p>
                   ) : null}
@@ -71,17 +71,20 @@ export function SmartInsights({
 
       {aiResult ? (
         <div className='mt-3 rounded-xl border border-violet-200 bg-violet-50 p-3 dark:border-violet-900/60 dark:bg-violet-950/20'>
-          <p className='text-xs font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300'>{copy.aiGenerated}</p>
-          <p className='mt-2 text-sm text-slate-700 dark:text-slate-200'>
-            {maskFinancialText(aiResult.summary, shouldMask)}
+          <p className='text-xs font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300'>
+            {copy.aiGenerated}
           </p>
+          <p className='mt-2 text-sm text-content-muted'>{maskFinancialText(aiResult.summary, shouldMask)}</p>
           <div className='mt-3 space-y-2'>
             {aiResult.observations.map((observation) => (
-              <div key={`${observation.title}-${observation.action}`} className='rounded-lg bg-white/70 p-2 dark:bg-slate-900/30'>
-                <h3 className='text-sm font-semibold text-slate-900 dark:text-slate-100'>
+              <div
+                key={`${observation.title}-${observation.action}`}
+                className='rounded-lg bg-surface/70 p-2'
+              >
+                <h3 className='text-sm font-semibold text-content'>
                   {maskFinancialText(observation.title, shouldMask)}
                 </h3>
-                <p className='mt-1 text-sm text-slate-600 dark:text-slate-300'>
+                <p className='mt-1 text-sm text-content-muted'>
                   {maskFinancialText(observation.explanation, shouldMask)}
                 </p>
                 <p className='mt-1 text-xs font-medium text-violet-700 dark:text-violet-300'>
@@ -92,7 +95,7 @@ export function SmartInsights({
           </div>
         </div>
       ) : null}
-      {aiError ? <p className='mt-3 text-sm text-rose-600 dark:text-rose-400'>{aiError}</p> : null}
+      {aiError ? <p className='mt-3 text-sm text-negative'>{aiError}</p> : null}
       <button
         type='button'
         className={`${financeUi.secondaryButton} mt-3 w-full`}

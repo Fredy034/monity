@@ -2,6 +2,8 @@
 
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 
+import { THEME_STORAGE_KEY } from '@/lib/theme/theme-script';
+
 export type Theme = 'light' | 'dark';
 
 interface ThemeContextType {
@@ -12,7 +14,6 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-const THEME_STORAGE_KEY = 'monity.theme';
 const SYSTEM_PREFERENCE_QUERY = '(prefers-color-scheme: dark)';
 
 /**

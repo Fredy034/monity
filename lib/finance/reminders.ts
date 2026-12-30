@@ -12,7 +12,8 @@ export type FinanceReminder = {
   name: string;
   currency: string;
   amount: number;
-  category?: string;
+  /** The name is a built-in category, stored in English. */
+  is_system?: boolean;
   percent?: number;
 };
 

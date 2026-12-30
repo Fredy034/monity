@@ -146,7 +146,7 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
       <button
         type='submit'
         disabled={isSubmitting}
-        className='inline-flex h-12 w-full items-center justify-center rounded-2xl bg-slate-950 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60'
+        className='inline-flex h-12 w-full items-center justify-center rounded-2xl bg-action px-5 text-sm font-semibold text-white transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-60'
       >
         {isSubmitting && (
           <span className='mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent' />
@@ -156,7 +156,7 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
 
       <div className='relative py-1 text-center'>
         <span className='absolute inset-x-0 top-1/2 h-px dark:bg-slate-700 -translate-y-1/2 bg-slate-200' />
-        <span className='relative inline-block dark:bg-slate-800/40 dark:text-slate-400 bg-white px-3 text-xs font-medium uppercase tracking-[0.18em] text-slate-400'>
+        <span className='relative inline-block dark:bg-slate-800/40 dark:text-slate-400 bg-white px-3 text-xs font-medium uppercase tracking-[0.18em] text-slate-500'>
           {t('auth.form.orContinueWith')}
         </span>
       </div>
@@ -182,13 +182,13 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
 
       <div className='flex items-center justify-between text-sm text-slate-600 dark:text-slate-400'>
         <Link
-          className='font-medium text-slate-900 dark:text-slate-50 underline decoration-slate-300 dark:decoration-slate-700 underline-offset-4'
+          className='inline-flex min-h-11 items-center font-medium text-slate-900 dark:text-slate-50 underline decoration-slate-300 dark:decoration-slate-700 underline-offset-4'
           href={next === '/dashboard' ? footerHref : `${footerHref}?next=${encodeURIComponent(next)}`}
         >
           {footerLabel}
         </Link>
         <Link
-          className='text-slate-500 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'
+          className='inline-flex min-h-11 items-center text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-300'
           href={withLocale('/')}
         >
           {t('common.backHome')}

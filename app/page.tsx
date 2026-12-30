@@ -33,7 +33,7 @@ export default async function HomePage() {
               width={240}
               height={34}
               priority
-              className='mb-5 h-auto w-44 sm:w-52'
+              className='mb-5 h-auto w-44 dark:brightness-0 dark:invert sm:w-52'
             />
             <p className='mb-4 inline-flex w-fit rounded-full border border-slate-200 bg-white px-4 py-1 text-xs font-semibold uppercase tracking-[0.24em] text-slate-500 shadow-sm dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-300'>
               {t('home.badge')}
@@ -47,7 +47,7 @@ export default async function HomePage() {
             <div className='mt-8 flex flex-wrap gap-3 sm:mt-10'>
               <Link
                 href={withLocale(locale, '/sign-up')}
-                className='inline-flex h-12 items-center justify-center rounded-2xl bg-emerald-600 px-5 text-sm font-semibold text-white shadow-[0_10px_30px_rgba(5,150,105,0.35)] transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400'
+                className='inline-flex h-12 items-center justify-center rounded-2xl bg-action px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-action-hover'
               >
                 {t('home.createAccount')}
               </Link>

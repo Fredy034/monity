@@ -1,5 +1,6 @@
 'use client';
 
+import { useI18n } from '@/lib/i18n/client';
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 type ToastVariant = 'success' | 'error';
@@ -24,6 +25,7 @@ type ToastContextValue = {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const addToast = useCallback((input: ToastInput) => {
@@ -35,7 +37,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       variant: input.variant ?? 'success',
     };
 
-    setToasts((previous) => [...previous, toast]);
+    setToasts((previous) => [...previous.slice(-2), toast]);
+
+    // Errors stay until the person closes them.
+    if (toast.variant === 'error') return;
 
     window.setTimeout(() => {
       setToasts((previous) => previous.filter((item) => item.id !== id));
@@ -47,24 +52,27 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className='pointer-events-none fixed right-4 bottom-4 z-100 flex w-full max-w-sm flex-col gap-2 sm:right-6 sm:bottom-6'>
+      <div className='pointer-events-none fixed inset-x-4 bottom-20 z-100 flex flex-col gap-2 sm:left-auto sm:right-6 sm:bottom-6 sm:w-96'>
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`pointer-events-auto rounded-2xl border px-4 py-3 shadow-[0_14px_32px_rgba(15,23,42,0.14)] backdrop-blur ${
-              toast.variant === 'success'
-                ? 'border-emerald-200 bg-white text-slate-900'
-                : 'border-rose-200 bg-white text-slate-900'
-            }`}
-            role='status'
-            aria-live='polite'
+            className='pointer-events-auto flex items-start justify-between gap-3 rounded-2xl border border-line bg-surface-raised px-4 py-3 text-sm text-content shadow-xl'
+            role={toast.variant === 'error' ? 'alert' : 'status'}
           >
-            <p
-              className={`text-sm font-semibold ${toast.variant === 'success' ? 'text-emerald-700' : 'text-rose-700'}`}
+            <div className='min-w-0'>
+              <p className={`font-semibold ${toast.variant === 'success' ? 'text-positive' : 'text-negative'}`}>
+                {toast.title}
+              </p>
+              {toast.description ? <p className='mt-1 text-content-muted'>{toast.description}</p> : null}
+            </div>
+            <button
+              type='button'
+              aria-label={t('common.closeNotice')}
+              className='-mr-2 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-lg text-content-muted hover:bg-surface-muted'
+              onClick={() => setToasts((previous) => previous.filter((item) => item.id !== toast.id))}
             >
-              {toast.title}
-            </p>
-            {toast.description ? <p className='mt-1 text-sm text-slate-600'>{toast.description}</p> : null}
+              <span aria-hidden='true'>×</span>
+            </button>
           </div>
         ))}
       </div>

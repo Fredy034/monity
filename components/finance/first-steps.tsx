@@ -16,8 +16,8 @@ export function FirstSteps() {
 
   return (
     <section className={financeUi.formCard}>
-      <h2 className='text-lg font-semibold text-slate-950 dark:text-slate-100'>{t('firstSteps.title')}</h2>
-      <p className='mt-1 text-sm text-slate-600 dark:text-slate-400'>{t('firstSteps.subtitle')}</p>
+      <h2 className='text-lg font-semibold text-content'>{t('firstSteps.title')}</h2>
+      <p className='mt-1 text-sm text-content-muted'>{t('firstSteps.subtitle')}</p>
       <ol className='mt-5 space-y-4'>
         {steps.map((step, index) => (
           <li key={step.title} className='flex gap-3'>
@@ -25,15 +25,15 @@ export function FirstSteps() {
               aria-hidden='true'
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${
                 index === 0
-                  ? 'bg-emerald-700 text-white'
-                  : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                  ? 'bg-action text-white'
+                  : 'bg-surface-muted text-content-muted'
               }`}
             >
               {index + 1}
             </span>
             <div className='min-w-0'>
-              <h3 className='font-medium text-slate-900 dark:text-slate-100'>{step.title}</h3>
-              <p className='mt-0.5 text-sm text-slate-600 dark:text-slate-400'>{step.text}</p>
+              <h3 className='font-medium text-content'>{step.title}</h3>
+              <p className='mt-0.5 text-sm text-content-muted'>{step.text}</p>
             </div>
           </li>
         ))}
