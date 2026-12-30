@@ -18,6 +18,12 @@ pnpm build
 pnpm start
 ```
 
+## journey
+
+```bash
+pnpm test:journey
+```
+
 ## deploy
 
 ```bash
