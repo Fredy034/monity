@@ -1,0 +1,29 @@
+name: Recorrido
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Instalar dependencias
+        run: npx --yes pnpm@10.28.0 install --frozen-lockfile
+      - name: Pruebas de reglas
+        run: npx --yes pnpm@10.28.0 test
+      - name: Registro, cuenta, movimientos, saldo y permisos con servicios temporales
+        run: npx --yes pnpm@10.28.0 test:journey

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/finance/*.test.ts",
+    "test:journey": "node tests/journey/run.mjs",
     "deploy": "vercel deploy --prod"
   },
   "dependencies": {
