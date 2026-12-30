@@ -453,11 +453,3 @@ La [verificación](check.mjs) reconstruye el esquema, los bloques de comandos y 
 El [generador](generate.mjs) usa solo Node. Comprueba rutas y anclas, crea el índice desde los títulos y convierte los diagramas Mermaid de este documento en relaciones visibles. Mantén los títulos de segundo nivel únicos, las listas numeradas para recorridos y una relación por línea en los diagramas. El HTML se sobrescribe al regenerar.
 
 El [lector de migraciones](schema.mjs) reconoce los formatos SQL usados por Monity. Si señala una declaración desconocida, revisa el archivo indicado y adapta el lector antes de volver a generar el esquema. Si hay tablas nuevas, añade su posición y migración en [database.mjs](database.mjs).
-
-### Antecedentes
-
-Los documentos de diseño sirven para entender las decisiones originales. Contrasta sus planes con la implementación actual.
-
-- [Navegación y análisis](superpowers/specs/2026-08-22-dashboard-navigation-insights-design.md) · [Plan](superpowers/plans/2026-08-22-dashboard-navigation-insights.md)
-- [Privacidad visual](superpowers/specs/2026-11-16-financial-value-privacy-design.md) · [Plan](superpowers/plans/2026-11-16-financial-value-privacy.md)
-- [Importación, transferencias y avisos](superpowers/specs/2026-11-16-finance-import-transfers-reminders-design.md) · [Plan](superpowers/plans/2026-11-16-finance-import-transfers-reminders.md)
