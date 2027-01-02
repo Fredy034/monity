@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 
 import { AuthShell } from '@/components/auth/auth-shell';
 import { CredentialsForm } from '@/components/auth/credentials-form';
+import { isEmailDeliveryEnabled } from '@/lib/email-delivery';
 import { withLocale } from '@/lib/i18n';
 import { getServerTranslator } from '@/lib/i18n/server';
 import { getResolvedSessionFromCookies } from '@/lib/insforge/session';
@@ -16,6 +17,8 @@ export default async function SignUpPage() {
     redirect(withLocale(locale, '/dashboard'));
   }
 
+  const hasEmailDelivery = isEmailDeliveryEnabled();
+
   return (
     <AuthShell
       eyebrow={t('auth.signUp.eyebrow')}
@@ -26,7 +29,9 @@ export default async function SignUpPage() {
         <h2 className='text-2xl font-semibold tracking-tight text-slate-950 dark:text-slate-300'>
           {t('auth.signUp.cardTitle')}
         </h2>
-        <p className='mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400'>{t('auth.signUp.cardText')}</p>
+        <p className='mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400'>
+          {t(hasEmailDelivery ? 'auth.signUp.cardText' : 'auth.signUp.googleOnlyText')}
+        </p>
       </div>
       <CredentialsForm
         mode='sign-up'
@@ -35,6 +40,7 @@ export default async function SignUpPage() {
         footerHref={withLocale(locale, '/sign-in')}
         footerLabel={t('auth.signUp.footer')}
         showName
+        hasEmailDelivery={hasEmailDelivery}
         legalVersion={getLegalConfig()?.version}
       />
     </AuthShell>

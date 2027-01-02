@@ -86,6 +86,7 @@ export const en = {
         'Set up your workspace to manage accounts, record transactions, and stay on top of your monthly budgets.',
       cardTitle: 'Create your account',
       cardText: 'Start organizing your money in one place with clear categories and actionable spending insights.',
+      googleOnlyText: 'New accounts are created with Google. The first time you sign in, you can read the legal texts before you use Monity.',
       submit: 'Create account',
       footer: 'Already have an account?',
     },

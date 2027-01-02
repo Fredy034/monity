@@ -21,11 +21,13 @@ type Props = {
   footerHref: string;
   footerLabel: string;
   showName?: boolean;
+  /** Without messages by email there is no recovery, and only Google creates accounts. */
+  hasEmailDelivery: boolean;
   /** When there are legal texts to accept, their version. */
   legalVersion?: string;
 };
 
-export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, footerLabel, showName = false, legalVersion }: Props) {
+export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, footerLabel, showName = false, hasEmailDelivery, legalVersion }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { locale, t, withLocale, errorText } = useI18n();
@@ -42,6 +44,8 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
   const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+
+  const isGoogleOnly = mode === 'sign-up' && !hasEmailDelivery;
 
   const verifyPath = withLocale(`/verify-email?next=${encodeURIComponent(next)}`);
 
@@ -78,7 +82,7 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
       router.replace(withLocale(next));
       router.refresh();
     } catch (reason) {
-      if (reason instanceof ApiError && reason.code === 'email_not_confirmed') {
+      if (reason instanceof ApiError && reason.code === 'email_not_confirmed' && hasEmailDelivery) {
         pendingEmail.save(email.trim());
         router.push(verifyPath);
         return;
@@ -93,61 +97,65 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
 
   return (
     <form className='space-y-5' onSubmit={handleSubmit}>
-      <div>
-        <label className='mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300' htmlFor='email'>
-          {t('auth.form.email')}
-        </label>
-        <input
-          id='email'
-          type='email'
-          autoComplete='email'
-          required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          className='h-12 w-full rounded-2xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-50 dark:focus:bg-slate-700 dark:focus:border-slate-500 bg-slate-50 px-4 text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white'
-          placeholder={t('auth.form.emailPlaceholder')}
-        />
-      </div>
+      {isGoogleOnly ? null : (
+        <>
+          <div>
+            <label className='mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300' htmlFor='email'>
+              {t('auth.form.email')}
+            </label>
+            <input
+              id='email'
+              type='email'
+              autoComplete='email'
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className='h-12 w-full rounded-2xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-50 dark:focus:bg-slate-700 dark:focus:border-slate-500 bg-slate-50 px-4 text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white'
+              placeholder={t('auth.form.emailPlaceholder')}
+            />
+          </div>
 
-      {showName ? (
-        <div>
-          <label className='mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300' htmlFor='name'>
-            {t('auth.form.name')}
-          </label>
-          <input
-            id='name'
-            type='text'
-            autoComplete='name'
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            className='h-12 w-full rounded-2xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-50 dark:focus:bg-slate-700 dark:focus:border-slate-500 bg-slate-50 px-4 text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white'
-            placeholder={t('auth.form.namePlaceholder')}
-          />
-        </div>
-      ) : null}
+          {showName ? (
+            <div>
+              <label className='mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300' htmlFor='name'>
+                {t('auth.form.name')}
+              </label>
+              <input
+                id='name'
+                type='text'
+                autoComplete='name'
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                className='h-12 w-full rounded-2xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-50 dark:focus:bg-slate-700 dark:focus:border-slate-500 bg-slate-50 px-4 text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white'
+                placeholder={t('auth.form.namePlaceholder')}
+              />
+            </div>
+          ) : null}
 
-      <div>
-        <label className='mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300' htmlFor='password'>
-          {t('auth.form.password')}
-        </label>
-        <input
-          id='password'
-          type='password'
-          autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
-          required
-          minLength={8}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          className='h-12 w-full rounded-2xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-50 dark:focus:bg-slate-700 dark:focus:border-slate-500 bg-slate-50 px-4 text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white'
-          placeholder='••••••••'
-        />
-      </div>
+          <div>
+            <label className='mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300' htmlFor='password'>
+              {t('auth.form.password')}
+            </label>
+            <input
+              id='password'
+              type='password'
+              autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
+              required
+              minLength={8}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className='h-12 w-full rounded-2xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-50 dark:focus:bg-slate-700 dark:focus:border-slate-500 bg-slate-50 px-4 text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white'
+              placeholder='••••••••'
+            />
+          </div>
 
-      {legalVersion ? <LegalCheckbox checked={hasAcceptedLegal} onChange={setHasAcceptedLegal} /> : null}
+          {legalVersion ? <LegalCheckbox checked={hasAcceptedLegal} onChange={setHasAcceptedLegal} /> : null}
 
-      {mode === 'sign-up' && CAPTCHA_SITE_KEY ? (
-        <Captcha key={captchaAttempt} siteKey={CAPTCHA_SITE_KEY} locale={locale} onToken={setCaptchaToken} />
-      ) : null}
+          {mode === 'sign-up' && CAPTCHA_SITE_KEY ? (
+            <Captcha key={captchaAttempt} siteKey={CAPTCHA_SITE_KEY} locale={locale} onToken={setCaptchaToken} />
+          ) : null}
+        </>
+      )}
 
       {error ? (
         <p
@@ -158,32 +166,38 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
         </p>
       ) : null}
 
-      <button
-        type='submit'
-        disabled={isSubmitting || (mode === 'sign-up' && Boolean(CAPTCHA_SITE_KEY) && !captchaToken)}
-        className='inline-flex h-12 w-full items-center justify-center rounded-2xl bg-action px-5 text-sm font-semibold text-white transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-60'
-      >
-        {isSubmitting && (
-          <span className='mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent' />
-        )}
-        {isSubmitting ? t('auth.form.processing') : submitLabel}
-      </button>
+      {isGoogleOnly ? null : (
+        <>
+          <button
+            type='submit'
+            disabled={isSubmitting || (mode === 'sign-up' && Boolean(CAPTCHA_SITE_KEY) && !captchaToken)}
+            className='inline-flex h-12 w-full items-center justify-center rounded-2xl bg-action px-5 text-sm font-semibold text-white transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-60'
+          >
+            {isSubmitting && (
+              <span className='mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent' />
+            )}
+            {isSubmitting ? t('auth.form.processing') : submitLabel}
+          </button>
 
-      {mode === 'sign-in' ? (
-        <div className='text-sm text-slate-600 dark:text-slate-400'>
-          <Link className='inline-flex min-h-11 items-center underline underline-offset-4' href={withLocale('/reset-password')}>
-            {t('auth.form.forgotPassword')}
-          </Link>
-          <p className='text-xs leading-5'>{t('auth.form.sessionLength')}</p>
-        </div>
-      ) : null}
+          {mode === 'sign-in' ? (
+            <div className='text-sm text-slate-600 dark:text-slate-400'>
+              {hasEmailDelivery ? (
+                <Link className='inline-flex min-h-11 items-center underline underline-offset-4' href={withLocale('/reset-password')}>
+                  {t('auth.form.forgotPassword')}
+                </Link>
+              ) : null}
+              <p className='text-xs leading-5'>{t('auth.form.sessionLength')}</p>
+            </div>
+          ) : null}
 
-      <div className='relative py-1 text-center'>
-        <span className='absolute inset-x-0 top-1/2 h-px dark:bg-slate-700 -translate-y-1/2 bg-slate-200' />
-        <span className='relative inline-block dark:bg-slate-800/40 dark:text-slate-400 bg-white px-3 text-xs font-medium uppercase tracking-[0.18em] text-slate-500'>
-          {t('auth.form.orContinueWith')}
-        </span>
-      </div>
+          <div className='relative py-1 text-center'>
+            <span className='absolute inset-x-0 top-1/2 h-px dark:bg-slate-700 -translate-y-1/2 bg-slate-200' />
+            <span className='relative inline-block dark:bg-slate-800/40 dark:text-slate-400 bg-white px-3 text-xs font-medium uppercase tracking-[0.18em] text-slate-500'>
+              {t('auth.form.orContinueWith')}
+            </span>
+          </div>
+        </>
+      )}
 
       <button
         type='button'

@@ -143,11 +143,15 @@ async function main() {
     // Never used: the test stops before the request leaves.
     OPENROUTER_API_KEY: 'journey-key',
     LEGAL_VERSION: 'journey-1',
+    LEGAL_EFFECTIVE_DATE: '2027-01-15',
+    LEGAL_LOCATION: 'Ciudad Ficticia',
+    LEGAL_PHONE: '+57 300 000 0000',
     LEGAL_CONTROLLER: 'Persona Ficticia',
     LEGAL_CONTACT_EMAIL: 'contacto@example.com',
     LEGAL_DATA_REGIONS: 'Estados Unidos',
     FX_RATE_API_URL: `http://127.0.0.1:${ratesPort}`,
     CRON_SECRET: cronSecret,
+    EMAIL_DELIVERY: 'true',
   };
   const next = fileURLToPath(new URL('../../node_modules/next/dist/bin/next', import.meta.url));
   execFileSync(process.execPath, [next, 'build'], { cwd: root, env: environment, stdio: 'inherit' });

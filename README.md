@@ -317,11 +317,16 @@ CRON_SECRET=replace-with-random-token
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 OPENROUTER_API_KEY=your-server-only-openrouter-key
 OPENROUTER_CHAT_MODEL=openai/gpt-4o
-# Leave them empty until the legal texts are reviewed. With the four values, Monity shows them and asks for acceptance.
+# Leave them empty until the legal texts are reviewed. With all of them set, Monity shows them and asks for acceptance.
 LEGAL_VERSION=
+LEGAL_EFFECTIVE_DATE=
 LEGAL_CONTROLLER=
+LEGAL_LOCATION=
 LEGAL_CONTACT_EMAIL=
+LEGAL_PHONE=
 LEGAL_DATA_REGIONS=
+# true only with an SMTP provider in Supabase. Otherwise new accounts use Google and there is no password recovery.
+EMAIL_DELIVERY=false
 # Optional. Protects the sign-up with Cloudflare Turnstile. Set both or none.
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=
 TURNSTILE_SECRET_KEY=
@@ -329,11 +334,11 @@ TURNSTILE_SECRET_KEY=
 FORWARD_CLIENT_IP=false
 ```
 
-Set APP_URL to the production origin in Vercel. Configure Google in Supabase Auth and allow the app callback at /api/auth/oauth/google/callback. For email verification, use an SMTP provider and include {{ .Token }} in the signup and password recovery email templates. Set the minimum password length to 8 in Supabase Auth too.
+Set APP_URL to the production origin in Vercel. Configure Google in Supabase Auth and allow the app callback at /api/auth/oauth/google/callback. New accounts use Google unless `EMAIL_DELIVERY=true`. Before you set it, configure an SMTP provider in Supabase, because its built-in mail only reaches the project team, and include {{ .Token }} in the signup and password recovery email templates. Without it, the sign-up form, email verification and password recovery are not available, and people who already have a password can still sign in. Set the minimum password length to 8 in Supabase Auth too.
 
 The app resolves its origin in order from `APP_URL`, `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`. Use `RECURRING_CRON_TOKEN` as a fallback if `CRON_SECRET` is absent. The optional `FX_RATE_API_URL` defaults to `https://api.frankfurter.dev` and must serve `/v2/rates` like Frankfurter v2. OpenRouter is optional and defaults to `openai/gpt-4o` when `OPENROUTER_CHAT_MODEL` is unset. Next.js sets `NODE_ENV` and production cookies require HTTPS.
 
-The legal texts in `lib/legal/documents.ts` are **drafts** that need professional review. They stay hidden until `LEGAL_VERSION`, `LEGAL_CONTROLLER`, `LEGAL_CONTACT_EMAIL` and `LEGAL_DATA_REGIONS` have a value. Apply migration 011 first. From then on, sign-up requires acceptance, and everyone else accepts on their next visit. Change `LEGAL_VERSION` to ask again.
+The legal texts in `lib/legal/documents.ts` are **drafts** that need professional review. They stay hidden until the seven `LEGAL_` variables have a value. `LEGAL_EFFECTIVE_DATE` uses the format `2027-01-31`, and `LEGAL_LOCATION` is the city and department of the person responsible. Apply migration 011 first. From then on, sign-up requires acceptance, and everyone else accepts on their next visit. Change `LEGAL_VERSION` to ask again.
 
 Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_KEY server-only.
 
@@ -408,10 +413,9 @@ Monity uses Supabase Auth and stores session tokens in HTTP-only cookies:
 
 Supported auth flows:
 
-- Register with email/password
+- Register with email/password (only with `EMAIL_DELIVERY=true`)
 - Login with email/password
-- Verify email with OTP
-- Resend verification email
+- Verify email with OTP, resend it and recover the password (only with `EMAIL_DELIVERY=true`)
 - Refresh session using refresh token
 - Logout
 - Google OAuth sign-in (`/api/auth/oauth/google/start` and callback)
@@ -474,6 +478,8 @@ Creates and configures recurring-expense support:
 All finance/profile endpoints require an authenticated session cookie. Requests that change data must come from Monity's own origin and, if they have a body, use `application/json`. Otherwise the API answers `403 FOREIGN_ORIGIN` or `415 UNSUPPORTED_MEDIA_TYPE`. Names have up to 120 characters and descriptions up to 500. An identifier, date or cursor that is not valid returns `400`. Server failures return a general message, and the detail is only in the server log.
 
 ### Auth
+
+Without `EMAIL_DELIVERY=true`, `register`, `password/forgot`, `password/reset`, `verify-email` and `resend-verification` answer 403 with `EMAIL_DELIVERY_DISABLED`.
 
 - `POST /api/auth/register`
   - body: `{ email, password, name? }`
