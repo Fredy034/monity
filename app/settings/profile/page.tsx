@@ -6,6 +6,7 @@ import { ProfileSettingsForm } from '@/components/finance/profile-settings-form'
 import { withLocale } from '@/lib/i18n';
 import { getServerTranslator } from '@/lib/i18n/server';
 import { getResolvedSessionFromCookies } from '@/lib/insforge/session';
+import { requireLegalAcceptance } from '@/lib/legal/page';
 
 export default async function ProfileSettingsPage() {
   const session = await getResolvedSessionFromCookies(await cookies());
@@ -14,6 +15,7 @@ export default async function ProfileSettingsPage() {
   if (!session) {
     redirect(withLocale(locale, `/sign-in?next=${encodeURIComponent(withLocale(locale, '/settings/profile'))}`));
   }
+  await requireLegalAcceptance(session, locale);
 
   return (
     <FinanceShell

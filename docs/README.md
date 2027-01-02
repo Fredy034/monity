@@ -54,7 +54,7 @@ Para añadir una regla de negocio, empieza en [lib/finance](../lib/finance/) y r
 
 ## Modelo de datos
 
-El diagrama incluye las 12 tablas públicas de las migraciones 001 a 010. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
+El diagrama incluye las 13 tablas públicas de las migraciones 001 a 011. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
 
 Una clave primaria (PK) identifica una fila. Una clave foránea (FK) apunta a otra fila. NULL indica que la columna admite un valor ausente. En Mermaid, || significa uno, o| cero o uno y o{ cero o muchos. El guion bajo en NUMERIC(14_2) representa la coma de NUMERIC(14,2), un número de hasta 14 dígitos con dos decimales.
 
@@ -199,6 +199,12 @@ erDiagram
     TEXT reminder_key PK
     TIMESTAMPTZ dismissed_at
   }
+  user_acceptances {
+    UUID user_id PK, FK
+    TEXT document PK
+    TEXT version PK
+    TIMESTAMPTZ accepted_at
+  }
   auth_users ||--o| user_profiles : user_id
   auth_users ||--o{ accounts : user_id
   auth_users o|--o{ categories : user_id
@@ -223,6 +229,7 @@ erDiagram
   auth_users ||--o{ ai_insight_usage : user_id
   auth_users ||--o| finance_reminder_settings : user_id
   auth_users ||--o{ finance_reminder_dismissals : user_id
+  auth_users ||--o{ user_acceptances : user_id
 ```
 
 ### Propiedad y acceso
@@ -324,6 +331,16 @@ El [formato CSV](../lib/finance/transaction-csv.ts) usa columnas separadas por c
 
 [buildDeterministicInsights](../lib/finance/insights.ts) aplica reglas locales. Para análisis opcional, [POST insights](../app/api/insights/route.ts) exige currency además del período, recarga datos y consulta OpenRouter. [buildAiInsightPayload](../lib/finance/ai-insights.ts) selecciona resúmenes sin identificadores ni descripciones. [consume_ai_insight_quota](../insforge/migrations/006_security_remediations.sql) limita a diez solicitudes por usuario y hora.
 
+El primer análisis muestra un aviso, porque los totales salen hacia OpenRouter. La ruta responde AI_NOTICE_REQUIRED hasta que se acepta y pide [proveedores sin retención](../lib/finance/ai-insights.ts). Si el modelo elegido no tiene ninguno, la solicitud falla.
+
+### Datos personales y textos legales
+
+En [Perfil](../components/finance/privacy-controls.tsx) cada persona puede [descargar todos sus datos](../app/api/user/export/route.ts) o [eliminar su cuenta](../app/api/user/me/route.ts). Eliminarla escribe el correo como confirmación, borra todo en una sola operación y no se puede deshacer.
+
+La [política y los términos](../lib/legal/documents.ts) son borradores que necesitan revisión profesional. Permanecen ocultos hasta que [cuatro variables](../lib/legal/config.ts) tengan valor: LEGAL_VERSION, LEGAL_CONTROLLER, LEGAL_CONTACT_EMAIL y LEGAL_DATA_REGIONS. Aplica antes la migración 011. Desde entonces el registro exige aceptarlos y quien ya tenía cuenta los acepta en su siguiente visita. Cambia LEGAL_VERSION para pedir la aceptación de nuevo.
+
+La tarea diaria borra el conteo de análisis con más de 30 días y los recordatorios descartados hace más de 13 meses. No borra cuentas inactivas.
+
 ## Pagos recurrentes
 
 ### Fechas e importes
@@ -398,7 +415,7 @@ Google, el correo real, la agenda y la configuración de Supabase requieren las 
 
 ### Migraciones y publicación
 
-1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 010 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes, 009 la suma de movimientos y [010](../insforge/migrations/010_security_fixes.sql) refuerza permisos y referencias. La aplicación funciona antes y después de aplicar 010.
+1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 011 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes, 009 la suma de movimientos y [010](../insforge/migrations/010_security_fixes.sql) refuerza permisos y referencias. [011](../insforge/migrations/011_privacy.sql) añade aceptaciones, eliminación de cuentas y limpieza de registros técnicos. La aplicación funciona antes y después de aplicar 010. Sin 011 no se puede eliminar una cuenta y el aviso de IA se muestra cada vez.
 2. Antes de publicar, revisa la asignación de moneda de presupuestos antiguos en [007](../insforge/migrations/007_finance_multi_currency_transfers.sql). Usa la primera cuenta del usuario o USD. Los ajustes requieren 008. Los scripts de package.json carecen de una fase automática de migración.
 3. Si GitHub está conectado a Vercel, revisa la rama de producción y las variables por entorno en el proyecto. Un cambio enviado a una rama de trabajo puede generar una vista previa. Tras las pruebas y la migración compatible, integra el cambio en la rama configurada para producción. Vercel compila y publica según esa configuración.
 4. La publicación manual requiere la herramienta de línea de comandos de Vercel, autenticación y proyecto vinculado. El siguiente comando publica en producción. Comprueba antes el proyecto de destino. La conexión con GitHub, la rama, las variables y el estado de la base publicada dependen de la configuración externa.

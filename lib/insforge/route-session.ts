@@ -6,13 +6,15 @@ import { createServerInsForgeClient } from './client';
 import { persistSessionCookies } from './cookies';
 import { type ResolvedSession, getResolvedSessionFromCookies } from './session';
 import { isSessionActive } from './session-policy';
+import { needsLegalAcceptance } from '@/lib/legal/acceptance';
 
 export type ApiSessionContext = {
   session: ResolvedSession;
   client: ReturnType<typeof createServerInsForgeClient>;
 };
 
-export async function getApiSessionContext(): Promise<
+/** People who have not accepted the legal texts can still download or delete their data. */
+export async function getApiSessionContext(options: { withoutLegalAcceptance?: boolean } = {}): Promise<
   { ok: true; ctx: ApiSessionContext } | { ok: false; response: NextResponse }
 > {
   const cookieStore = await cookies();
@@ -33,6 +35,13 @@ export async function getApiSessionContext(): Promise<
   }
 
   const client = createServerInsForgeClient(session.accessToken);
+
+  if (!options.withoutLegalAcceptance && (await needsLegalAcceptance(client, session.user.id))) {
+    return {
+      ok: false,
+      response: jsonError(403, 'LEGAL_ACCEPTANCE_REQUIRED', 'Accept the legal texts to continue.'),
+    };
+  }
 
   return {
     ok: true,

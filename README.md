@@ -137,12 +137,15 @@ app/
       export/route.ts
       [id]/route.ts
       route.ts
+    user/acceptances/route.ts
+    user/export/route.ts
     user/me/route.ts
   accounts/{loading,page}.tsx
   budgets/{loading,page}.tsx
   categories/{loading,page}.tsx
   dashboard/{loading,page}.tsx
   error.tsx
+  legal/{accept,privacy,terms}/page.tsx
   globals.css
   layout.tsx
   not-found.tsx
@@ -175,6 +178,7 @@ components/
     page-loading.tsx
     period-navigator.tsx
     smart-insights.tsx
+    privacy-controls.tsx
     profile-settings-form.tsx
     recurring-expenses-manager.tsx
     session-expired-notice.tsx
@@ -187,6 +191,11 @@ components/
   i18n/
     language-switcher.tsx
     theme-toggle.tsx
+  legal/
+    accept-form.tsx
+    legal-checkbox.tsx
+    legal-document-page.tsx
+    legal-footer.tsx
   ui/
     button.tsx
     dialog.tsx
@@ -204,6 +213,8 @@ insforge/
     007_finance_multi_currency_transfers.sql
     008_balance_adjustments.sql
     009_monthly_movements.sql
+    010_security_fixes.sql
+    011_privacy.sql
 
 lib/
   api-client.ts
@@ -293,11 +304,18 @@ CRON_SECRET=replace-with-random-token
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 OPENROUTER_API_KEY=your-server-only-openrouter-key
 OPENROUTER_CHAT_MODEL=openai/gpt-4o
+# Leave them empty until the legal texts are reviewed. With the four values, Monity shows them and asks for acceptance.
+LEGAL_VERSION=
+LEGAL_CONTROLLER=
+LEGAL_CONTACT_EMAIL=
+LEGAL_DATA_REGIONS=
 ```
 
 Set APP_URL to the production origin in Vercel. Configure Google in Supabase Auth and allow the app callback at /api/auth/oauth/google/callback. For email verification, use an SMTP provider and include {{ .Token }} in the signup email template.
 
 The app resolves its origin in order from `APP_URL`, `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`. Use `RECURRING_CRON_TOKEN` as a fallback if `CRON_SECRET` is absent. The optional `FX_RATE_API_URL` defaults to `https://api.frankfurter.dev` and must serve `/v2/rates` like Frankfurter v2. OpenRouter is optional and defaults to `openai/gpt-4o` when `OPENROUTER_CHAT_MODEL` is unset. Next.js sets `NODE_ENV` and production cookies require HTTPS.
+
+The legal texts in `lib/legal/documents.ts` are **drafts** that need professional review. They stay hidden until `LEGAL_VERSION`, `LEGAL_CONTROLLER`, `LEGAL_CONTACT_EMAIL` and `LEGAL_DATA_REGIONS` have a value. Apply migration 011 first. From then on, sign-up requires acceptance, and everyone else accepts on their next visit. Change `LEGAL_VERSION` to ask again.
 
 Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_KEY server-only.
 
@@ -305,7 +323,7 @@ Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_K
 
 1. Install Node.js 24 and pnpm.
 2. Configure `.env.local`.
-3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–010 in order for a fresh database, or only pending scripts for an existing project.
+3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–011 in order for a fresh database, or only pending scripts for an existing project.
 4. Install dependencies and start the app. Run the tests and lint in a separate terminal while the development server is running.
 
 <!-- commands:local -->
@@ -421,7 +439,7 @@ Creates and configures recurring-expense support:
 - recurring generation function and supporting constraints/indexes
 - RLS policies for recurring entities
 
-### Migrations 004–010
+### Migrations 004–011
 
 - 004 adds transaction pagination indexes.
 - 005 adds time zones, currency conversion and `exchange_rates`.
@@ -430,6 +448,7 @@ Creates and configures recurring-expense support:
 - 008 allows signed balance adjustments with a reason.
 - 009 adds `finance_monthly_movements()`, which returns the caller's transactions added up by month, account, category and type.
 - 010 restricts who can generate recurring expenses, checks that referenced rows belong to the same user, copies the profile email from Supabase Auth and isolates failures in the daily job.
+- 011 adds `user_acceptances`, account deletion and the cleanup of old technical records.
 
 ## API Reference
 
@@ -456,6 +475,13 @@ All finance/profile endpoints require an authenticated session cookie.
 
 - `GET /api/user/me`
 - `PATCH /api/user/me`
+- `DELETE /api/user/me`
+  - body: `{ email }`, which must match the account. Deletes the account and all its data permanently.
+- `GET /api/user/export` downloads everything Monity keeps about the user as JSON.
+- `POST /api/user/acceptances`
+  - body: `{ version }`, the current `LEGAL_VERSION`.
+
+When the legal texts are active, other authenticated routes return `403 LEGAL_ACCEPTANCE_REQUIRED` until the user accepts them.
   - body: `{ displayName }` (1-80 chars after normalization)
 
 ### Accounts
@@ -610,6 +636,8 @@ Returns aggregated finance data:
 
 - `POST /api/insights`
   - body: `{ year, month, currency, accountId? }`
+
+The first request needs `acceptedNotice: true` in the body, after the user reads that OpenRouter receives the totals. Without it, the endpoint returns `403 AI_NOTICE_REQUIRED`. Requests ask OpenRouter for zero data retention, so a model without a provider that offers it fails.
 
 The endpoint reloads authorized finance aggregates server-side and sends only an allowlisted anonymous payload to OpenRouter. It never forwards transaction descriptions or identifiers, account names or identifiers, user/profile fields, email addresses, or authentication/session values. AI responses are not persisted, and deterministic Dashboard insights remain available when the model service is unavailable.
 

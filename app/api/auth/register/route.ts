@@ -1,15 +1,18 @@
 import { NextResponse } from 'next/server';
 
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
-import { createServerInsForgeClient, getAppUrl } from '@/lib/insforge/client';
+import { createAdminInsForgeClient, createServerInsForgeClient, getAppUrl } from '@/lib/insforge/client';
 import { persistSessionCookies } from '@/lib/insforge/cookies';
 import { upsertUserProfile } from '@/lib/insforge/session';
 import { isUserProfileActive } from '@/lib/insforge/session-policy';
+import { recordAcceptance } from '@/lib/legal/acceptance';
+import { getLegalConfig } from '@/lib/legal/config';
 
 type RegisterPayload = {
   email?: string;
   password?: string;
   name?: string;
+  legalVersion?: string;
 };
 
 export async function POST(request: Request) {
@@ -29,6 +32,11 @@ export async function POST(request: Request) {
     return jsonError(400, 'VALIDATION_ERROR', 'Email and password are required.');
   }
 
+  const legal = getLegalConfig();
+  if (legal && payload.legalVersion !== legal.version) {
+    return jsonError(400, 'LEGAL_ACCEPTANCE_REQUIRED', 'Accept the legal texts to continue.');
+  }
+
   const client = createServerInsForgeClient();
   const { data, error } = await client.auth.signUp({
     email,
@@ -43,6 +51,15 @@ export async function POST(request: Request) {
       error?.error ?? 'REGISTRATION_FAILED',
       error?.message ?? 'Could not create account.',
     );
+  }
+
+  if (legal && data.user) {
+    // Without a session yet, only the server can save it. If this fails, Monity asks again after sign-in.
+    try {
+      await recordAcceptance(createAdminInsForgeClient(), data.user.id, 'legal', legal.version);
+    } catch {
+      console.error('Could not save the acceptance of a new account.');
+    }
   }
 
   const response = NextResponse.json(

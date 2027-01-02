@@ -1,5 +1,6 @@
 import { ToastProvider } from '@/components/ui/toast-provider';
 import { FinancialPrivacyProvider } from '@/components/finance/financial-privacy-provider';
+import { LegalFooter } from '@/components/legal/legal-footer';
 import { getRequestLocale, getServerTranslator } from '@/lib/i18n/server';
 import { ThemeProvider } from '@/lib/theme/theme-provider';
 import { THEME_SCRIPT } from '@/lib/theme/theme-script';
@@ -50,7 +51,10 @@ export default async function RootLayout({
       <body className='flex min-h-full flex-col bg-canvas text-content'>
         <ThemeProvider>
           <FinancialPrivacyProvider>
-            <ToastProvider>{children}</ToastProvider>
+            <ToastProvider>
+              {children}
+              <LegalFooter />
+            </ToastProvider>
           </FinancialPrivacyProvider>
         </ThemeProvider>
       </body>

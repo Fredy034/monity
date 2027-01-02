@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 
+import { createAdminInsForgeClient } from '@/lib/insforge/client';
+import { clearSessionCookies } from '@/lib/insforge/cookies';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
@@ -70,4 +72,32 @@ export async function PATCH(request: Request) {
   }
 
   return withSessionCookies(NextResponse.json({ profile: data }), session);
+}
+
+/** Deletes the account and all its data. It cannot be undone, so the person types their email. */
+export async function DELETE(request: Request) {
+  const auth = await getApiSessionContext({ withoutLegalAcceptance: true });
+  if (!auth.ok) return auth.response;
+  const { user } = auth.ctx.session;
+
+  const payload = await readJsonBody<{ email?: unknown }>(request).catch(() => null);
+  const confirmation = typeof payload?.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  if (!confirmation || confirmation !== user.email.toLowerCase()) {
+    return jsonError(400, 'CONFIRMATION_MISMATCH', 'Write the email of this account to confirm.');
+  }
+
+  let admin: ReturnType<typeof createAdminInsForgeClient>;
+  try {
+    admin = createAdminInsForgeClient();
+  } catch {
+    return jsonError(503, 'ACCOUNT_DELETE_UNAVAILABLE', 'Accounts cannot be deleted right now.');
+  }
+
+  const { data, error } = await admin.database.rpc('delete_user_account', { p_user_id: user.id });
+  if (error || data !== true) {
+    console.error('Could not delete an account:', error?.code);
+    return jsonError(500, 'USER_DELETE_FAILED', 'Could not delete the account.');
+  }
+
+  return clearSessionCookies(NextResponse.json({ success: true }));
 }

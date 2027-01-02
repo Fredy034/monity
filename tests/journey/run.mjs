@@ -140,7 +140,12 @@ async function main() {
     SUPABASE_SECRET_KEY: signToken({ role: 'service_role' }),
     NEXT_PUBLIC_APP_URL: `http://localhost:${appPort}`,
     APP_URL: `http://localhost:${appPort}`,
-    OPENROUTER_API_KEY: '',
+    // Never used: the test stops before the request leaves.
+    OPENROUTER_API_KEY: 'journey-key',
+    LEGAL_VERSION: 'journey-1',
+    LEGAL_CONTROLLER: 'Persona Ficticia',
+    LEGAL_CONTACT_EMAIL: 'contacto@example.com',
+    LEGAL_DATA_REGIONS: 'Estados Unidos',
     FX_RATE_API_URL: `http://127.0.0.1:${ratesPort}`,
     CRON_SECRET: cronSecret,
   };

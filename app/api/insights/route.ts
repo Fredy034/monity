@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 
 import { buildDashboardComparisons } from '@/lib/finance/dashboard-analytics';
 import {
+  AI_PROVIDER_POLICY,
   buildAiInsightPayload,
   consumeAiInsightQuota,
   containsProhibitedAiFields,
@@ -12,8 +13,9 @@ import { financePeriodDateRange, normalizeFinancePeriod, shiftFinancePeriod } fr
 import { loadMonthlyMovements } from '@/lib/finance/movements';
 import { jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
+import { AI_NOTICE_VERSION, hasAccepted, recordAcceptance } from '@/lib/legal/acceptance';
 
-type InsightRequest = { year?: unknown; month?: unknown; accountId?: unknown; currency?: unknown };
+type InsightRequest = { year?: unknown; month?: unknown; accountId?: unknown; currency?: unknown; acceptedNotice?: unknown };
 
 export async function POST(request: Request) {
   const auth = await getApiSessionContext();
@@ -124,6 +126,15 @@ export async function POST(request: Request) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return jsonError(503, 'AI_NOT_CONFIGURED', 'Deeper analysis is not configured yet.');
 
+  // Nothing leaves Monity until the person has read that a third party receives it.
+  if (body.acceptedNotice === true) {
+    const { error } = await recordAcceptance(client, session.user.id, 'ai_analysis', AI_NOTICE_VERSION);
+    if (error) console.error('Could not save the acceptance of the AI notice:', error.code);
+  } else {
+    const { accepted } = await hasAccepted(client, session.user.id, 'ai_analysis', AI_NOTICE_VERSION);
+    if (!accepted) return jsonError(403, 'AI_NOTICE_REQUIRED', 'Accept the notice about the AI analysis first.');
+  }
+
   const quota = await consumeAiInsightQuota(client, session.user.id);
   if (quota.error) {
     return jsonError(503, 'AI_QUOTA_UNAVAILABLE', 'Could not verify the AI analysis quota.');
@@ -148,6 +159,7 @@ export async function POST(request: Request) {
     const openai = new OpenAI({ baseURL: 'https://openrouter.ai/api/v1', apiKey });
     const completion = await openai.chat.completions.create({
       model: process.env.OPENROUTER_CHAT_MODEL ?? 'openai/gpt-4o',
+      ...AI_PROVIDER_POLICY,
       messages: [
         {
           role: 'system',
