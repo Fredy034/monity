@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 
 import { AuthShell } from '@/components/auth/auth-shell';
 import { CredentialsForm } from '@/components/auth/credentials-form';
+import { isEmailDeliveryEnabled } from '@/lib/email-delivery';
 import { withLocale } from '@/lib/i18n';
 import { getServerTranslator } from '@/lib/i18n/server';
 import { getResolvedSessionFromCookies } from '@/lib/insforge/session';
@@ -39,6 +40,7 @@ export default async function SignInPage({
         submitLabel={t('auth.signIn.submit')}
         footerHref={withLocale(locale, '/sign-up')}
         footerLabel={t('auth.signIn.footer')}
+        hasEmailDelivery={isEmailDeliveryEnabled()}
       />
     </AuthShell>
   );

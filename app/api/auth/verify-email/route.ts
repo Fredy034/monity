@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { refuseWithoutEmailDelivery } from '@/lib/email-delivery';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { createAuthInsForgeClient } from '@/lib/insforge/auth-client';
 import { persistSessionCookies } from '@/lib/insforge/cookies';
@@ -12,6 +13,9 @@ type VerifyEmailPayload = {
 };
 
 export async function POST(request: Request) {
+  const refusal = refuseWithoutEmailDelivery();
+  if (refusal) return refusal;
+
   let payload: VerifyEmailPayload;
 
   try {

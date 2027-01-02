@@ -12,7 +12,7 @@ import { useI18n } from '@/lib/i18n/client';
 import { MIN_PASSWORD_LENGTH } from '@/lib/password';
 import { usePendingAction } from '@/lib/use-pending-action';
 
-export function ChangePasswordForm() {
+export function ChangePasswordForm({ hasEmailDelivery }: { hasEmailDelivery: boolean }) {
   const { addToast } = useToast();
   const { t, withLocale, errorText } = useI18n();
   const [current, setCurrent] = useState('');
@@ -44,9 +44,11 @@ export function ChangePasswordForm() {
       <h2 className='text-lg font-semibold text-content'>{t('profile.passwordTitle')}</h2>
       <p className='mt-1 text-sm text-content-muted'>
         {t('profile.passwordText')}{' '}
-        <Link className='underline underline-offset-4' href={withLocale('/reset-password')}>
-          {t('profile.passwordRecover')}
-        </Link>
+        {hasEmailDelivery ? (
+          <Link className='underline underline-offset-4' href={withLocale('/reset-password')}>
+            {t('profile.passwordRecover')}
+          </Link>
+        ) : null}
       </p>
       <form className='mt-4 space-y-4' onSubmit={onSubmit}>
         <Field label={t('profile.currentPassword')}>
