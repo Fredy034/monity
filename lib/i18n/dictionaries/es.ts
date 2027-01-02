@@ -540,6 +540,7 @@ export const es = {
     pause: 'Pausar',
     resume: 'Reanudar',
     active: 'Activo',
+    rateUnavailable: 'Sin tipo de cambio: los cobros quedan pendientes hasta que haya uno.',
     paused: 'Pausado',
     loading: 'Cargando gastos recurrentes...',
     empty: 'Aún no hay gastos recurrentes. Crea uno arriba para automatizar deducciones mensuales.',

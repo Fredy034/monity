@@ -22,6 +22,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const parsed = parseAccountPayload(payload);
   if (!parsed.ok) return jsonError(400, 'VALIDATION_ERROR', parsed.message);
 
+  const { data: current, error: currentError } = await client.database
+    .from('accounts')
+    .select('currency')
+    .eq('id', id)
+    .eq('user_id', session.user.id)
+    .maybeSingle();
+  if (currentError) return jsonError(500, 'ACCOUNT_READ_FAILED', currentError.message);
+  if (!current) return jsonError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
+  // The amounts already saved are in this currency, so changing it would falsify them.
+  if (current.currency !== parsed.value.currency) {
+    return jsonError(409, 'ACCOUNT_CURRENCY_LOCKED', 'The currency of an account cannot be changed.');
+  }
+
   if (!parsed.value.is_active) {
     // Recurring expenses would keep charging an account that no longer shows up in the forms.
     const { count, error: recurringError } = await client.database

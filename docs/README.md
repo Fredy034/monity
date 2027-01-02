@@ -54,7 +54,7 @@ Para añadir una regla de negocio, empieza en [lib/finance](../lib/finance/) y r
 
 ## Modelo de datos
 
-El diagrama incluye las 12 tablas públicas de las migraciones 001 a 009. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
+El diagrama incluye las 12 tablas públicas de las migraciones 001 a 010. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
 
 Una clave primaria (PK) identifica una fila. Una clave foránea (FK) apunta a otra fila. NULL indica que la columna admite un valor ausente. En Mermaid, || significa uno, o| cero o uno y o{ cero o muchos. El guion bajo en NUMERIC(14_2) representa la coma de NUMERIC(14,2), un número de hasta 14 dígitos con dos decimales.
 
@@ -229,7 +229,7 @@ erDiagram
 
 [001](../insforge/migrations/001_auth.sql) vincula user_profiles.user_id con auth.users.id, representado arriba como auth_users. El perfil guarda nombre, correo, estado y último acceso. [002](../insforge/migrations/002_finance.sql) crea cuentas, categorías, transacciones y presupuestos con identificadores UUID, valores únicos para distinguir registros. Una categoría del sistema puede tener user_id vacío y se comparte para lectura.
 
-La seguridad por fila (RLS) limita qué registros puede leer o modificar cada identidad. Las políticas comparan auth.uid() con user_id. [006](../insforge/migrations/006_security_remediations.sql) añade is_active_user, restringe cambios de estado y protege escrituras financieras. Las rutas también filtran por usuario y [verifyTransactionReferences](../lib/finance/transaction-references.ts) comprueba cuentas y categorías. Esto importa porque una clave foránea por sí sola solo garantiza que la fila exista.
+La seguridad por fila (RLS) limita qué registros puede leer o modificar cada identidad. Las políticas comparan auth.uid() con user_id. [006](../insforge/migrations/006_security_remediations.sql) añade is_active_user, restringe cambios de estado y protege escrituras financieras. Las rutas también filtran por usuario y [verifyTransactionReferences](../lib/finance/transaction-references.ts) comprueba cuentas y categorías. Esto importa porque una clave foránea por sí sola solo garantiza que la fila exista. [010](../insforge/migrations/010_security_fixes.sql) repite la comprobación en la base con disparadores, y copia el correo del perfil desde Supabase Auth.
 
 [003](../insforge/migrations/003_recurring_expenses.sql) enlaza reglas, importes y ocurrencias, cada una correspondiente a una fecha de cobro. La ocurrencia también guarda transaction_id. [005](../insforge/migrations/005_recurring_expenses_timezone_currency.sql) añade exchange_rates por par y fecha. [006](../insforge/migrations/006_security_remediations.sql) registra la cuota de análisis en ai_insight_usage. [007](../insforge/migrations/007_finance_multi_currency_transfers.sql) añade preferencias y descartes de avisos por usuario. [008](../insforge/migrations/008_balance_adjustments.sql) admite ajustes sin categoría. [009](../insforge/migrations/009_monthly_movements.sql) añade finance_monthly_movements, una función que solo suma las filas de quien la llama y que no admite solicitudes sin sesión.
 
@@ -314,7 +314,7 @@ La búsqueda libre de [movimientos](../app/api/transactions/route.ts) y [exporta
 
 El [panel](../app/api/dashboard/route.ts) separa monedas y filtra el análisis por moneda y, opcionalmente, cuenta. El neto es ingreso menos gasto. [dashboard-analytics](../lib/finance/dashboard-analytics.ts) calcula tendencias y comparaciones. [POST budgets](../app/api/budgets/route.ts) exige una moneda de las cuentas y el primer día del mes. La clave de actualización es usuario, categoría, mes y moneda. Con 35 EUR gastados de 100 EUR, el uso es 35 %. Se marca exceso solo al superar 100 EUR. [Presupuestos](../components/finance/budgets-manager.tsx) muestra ese consumo y permite corregir el límite.
 
-Una cuenta con historial no se elimina, se archiva desde [Cuentas](../components/finance/accounts-manager.tsx). Conserva sus movimientos y sigue contando en el saldo total, pero no se ofrece para registros nuevos. [PATCH accounts](../app/api/accounts/[id]/route.ts) exige pausar antes sus gastos recurrentes activos. La moneda no se puede cambiar.
+Una cuenta con historial no se elimina, se archiva desde [Cuentas](../components/finance/accounts-manager.tsx). Conserva sus movimientos y sigue contando en el saldo total, pero no se ofrece para registros nuevos. [PATCH accounts](../app/api/accounts/[id]/route.ts) exige pausar antes sus gastos recurrentes activos. La moneda no se puede cambiar, y la ruta responde ACCOUNT_CURRENCY_LOCKED si se intenta.
 
 [Recordatorios](../app/api/reminders/route.ts) calculan próximos cobros y umbrales de presupuesto dentro de la aplicación. Para presupuestos usan el mes UTC hasta hoy. [Ajustes](../app/api/reminders/settings/route.ts) y [descartes](../app/api/reminders/[id]/dismiss/route.ts) se guardan por usuario. [crossedBudgetThresholds](../lib/finance/reminders.ts) identifica los avisos.
 
@@ -361,7 +361,7 @@ También se ejecuta applyRecurringForUser al consultar [cuentas](../app/api/acco
 Usa Node.js 24 y pnpm. El [README raíz](../README.md) reúne la instalación y los comandos de operación. Desde la raíz, instala dependencias y crea .env.local a partir de [.env.example](../.env.example) con valores de un proyecto de desarrollo. Los nombres con NEXT_PUBLIC_ pueden llegar al navegador. Mantén los secretos en el servidor.
 
 - [Cliente](../lib/insforge/client.ts) · NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY para el proyecto. SUPABASE_SECRET_KEY para administración. getAppUrl prioriza APP_URL, luego NEXT_PUBLIC_APP_URL y finalmente http://localhost:3000.
-- [Agenda](../app/api/internal/recurring-expenses/run/route.ts) · CRON_SECRET o, en su ausencia, RECURRING_CRON_TOKEN. [Conversión](../lib/finance/recurring.ts) · FX_RATE_API_URL opcional, por defecto https://api.frankfurter.app.
+- [Agenda](../app/api/internal/recurring-expenses/run/route.ts) · CRON_SECRET o, en su ausencia, RECURRING_CRON_TOKEN. [Conversión](../lib/finance/recurring.ts) · FX_RATE_API_URL opcional, por defecto https://api.frankfurter.dev. Debe responder a /v2/rates como Frankfurter v2. Una moneda sin tipo de cambio no detiene a las demás: se usa el último tipo guardado o el cobro queda pendiente, y la pantalla de recurrentes lo avisa.
 - [Análisis](../app/api/insights/route.ts) · OPENROUTER_API_KEY y OPENROUTER_CHAT_MODEL opcional, por defecto openai/gpt-4o.
 
 Instala las dependencias y arranca el servidor. Ejecuta las pruebas y el análisis de código en otra terminal mientras el servidor esté activo.
@@ -398,7 +398,7 @@ Google, el correo real, la agenda y la configuración de Supabase requieren las 
 
 ### Migraciones y publicación
 
-1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 009 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes y 009 la suma de movimientos.
+1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 010 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes, 009 la suma de movimientos y [010](../insforge/migrations/010_security_fixes.sql) refuerza permisos y referencias. La aplicación funciona antes y después de aplicar 010.
 2. Antes de publicar, revisa la asignación de moneda de presupuestos antiguos en [007](../insforge/migrations/007_finance_multi_currency_transfers.sql). Usa la primera cuenta del usuario o USD. Los ajustes requieren 008. Los scripts de package.json carecen de una fase automática de migración.
 3. Si GitHub está conectado a Vercel, revisa la rama de producción y las variables por entorno en el proyecto. Un cambio enviado a una rama de trabajo puede generar una vista previa. Tras las pruebas y la migración compatible, integra el cambio en la rama configurada para producción. Vercel compila y publica según esa configuración.
 4. La publicación manual requiere la herramienta de línea de comandos de Vercel, autenticación y proyecto vinculado. El siguiente comando publica en producción. Comprueba antes el proyecto de destino. La conexión con GitHub, la rama, las variables y el estado de la base publicada dependen de la configuración externa.
@@ -432,7 +432,7 @@ Compara initial_balance y las filas de transactions para la cuenta, incluyendo t
 ### Falta un gasto recurrente
 
 1. En Vercel comprueba que la agenda de producción haya llamado a [run](../app/api/internal/recurring-expenses/run/route.ts) a las 06 UTC. Un 401 apunta al secreto, un 503 al cliente administrador y un 500 a la generación. Revisa los permisos de servicio de [006](../insforge/migrations/006_security_remediations.sql).
-2. Un 200 informa execution_time y processed_users, el número de usuarios procesados. Comprueba el registro de la tarea antes de abrir el panel, porque esa visita también genera movimientos.
+2. Un 200 informa execution_time y processed_users, el número de usuarios procesados. failed_users cuenta los que fallaron sin detener al resto (desde la migración 010) y failed_rates los pares de monedas sin respuesta. Comprueba el registro de la tarea antes de abrir el panel, porque esa visita también genera movimientos.
 3. En una base de pruebas, prepara una regla activa que venza hoy. Comprueba zona, start_date, frequency_effective_from, historial de importes y tasa. Busca la fecha en recurring_expense_occurrences y su gasto en transactions. Repite la ejecución y confirma una sola pareja de filas.
 4. Si se borró la transacción, [003](../insforge/migrations/003_recurring_expenses.sql) permite que transaction_id quede vacío. La ocurrencia existente sigue bloqueando otra inserción. Si falta el importe inicial, revisa el error de la segunda escritura en [POST](../app/api/recurring-expenses/route.ts).
 

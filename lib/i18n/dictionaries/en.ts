@@ -536,6 +536,7 @@ export const en = {
     pause: 'Pause',
     resume: 'Resume',
     active: 'Active',
+    rateUnavailable: 'No exchange rate: charges stay pending until there is one.',
     paused: 'Paused',
     loading: 'Loading recurring expenses...',
     empty: 'No recurring expenses yet. Create one above to automate monthly deductions.',

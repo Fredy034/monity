@@ -66,6 +66,10 @@ export const API_ERROR_TEXT: Record<string, LocalizedText> = {
     en: 'This account still pays recurring expenses. Pause them or move them to another account first.',
     es: 'Esta cuenta todavía paga gastos recurrentes. Páusalos o pásalos a otra cuenta primero.',
   },
+  ACCOUNT_CURRENCY_LOCKED: {
+    en: 'The currency of an account cannot be changed. Create another account with the new currency.',
+    es: 'La moneda de una cuenta no se puede cambiar. Crea otra cuenta con la moneda nueva.',
+  },
   ACCOUNT_ARCHIVED: {
     en: 'The account of this recurring expense is archived. Restore it or choose another account.',
     es: 'La cuenta de este gasto recurrente está archivada. Restáurala o elige otra cuenta.',
