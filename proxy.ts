@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
+import { contentSecurityPolicy } from '@/lib/content-security-policy';
 import { DEFAULT_LOCALE, LOCALE_COOKIE_NAME, isSupportedLocale } from '@/lib/i18n/config';
 import { refuseApiRequest } from '@/lib/request-guard';
 import { logSecurityEvent } from '@/lib/security-log';
@@ -42,12 +43,20 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-monity-locale', localeInPath);
 
+  // Next.js reads the nonce from this request header and adds it to its own scripts.
+  const nonce = btoa(crypto.randomUUID());
+  const policy = contentSecurityPolicy(nonce);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('Content-Security-Policy', policy);
+
   const target = new URL(`${internalPathname}${search}`, request.url);
-  return NextResponse.rewrite(target, {
+  const response = NextResponse.rewrite(target, {
     request: {
       headers: requestHeaders,
     },
   });
+  response.headers.set('Content-Security-Policy', policy);
+  return response;
 }
 
 export const config = {
