@@ -105,6 +105,7 @@ app/
     auth/
       login/route.ts
       logout/route.ts
+      password/{forgot,reset}/route.ts
       me/route.ts
       oauth/google/
         callback/route.ts
@@ -140,6 +141,7 @@ app/
     user/acceptances/route.ts
     user/export/route.ts
     user/me/route.ts
+    user/password/route.ts
   accounts/{loading,page}.tsx
   budgets/{loading,page}.tsx
   categories/{loading,page}.tsx
@@ -155,6 +157,7 @@ app/
   sign-in/page.tsx
   sign-up/page.tsx
   transactions/{loading,page}.tsx
+  reset-password/page.tsx
   verify-email/page.tsx
   favicon.ico
 
@@ -162,12 +165,15 @@ components/
   auth/
     auth-shell.tsx
     credentials-form.tsx
+    captcha.tsx
     logout-button.tsx
+    reset-password-form.tsx
     verification-form.tsx
   finance/
     accounts-manager.tsx
     budgets-manager.tsx
     categories-manager.tsx
+    change-password-form.tsx
     category-badge.tsx
     dashboard-charts.tsx
     dashboard-overview.tsx
@@ -218,6 +224,10 @@ insforge/
 
 lib/
   api-client.ts
+  captcha.ts
+  password.ts
+  pending-email.ts
+  request-guard.ts
   safe-next-path.ts
   use-pending-action.ts
   finance/
@@ -252,6 +262,7 @@ lib/
   insforge/
     api.ts
     client.ts
+    auth-client.ts
     cookies.ts
     route-session.ts
     session-policy.ts
@@ -309,9 +320,14 @@ LEGAL_VERSION=
 LEGAL_CONTROLLER=
 LEGAL_CONTACT_EMAIL=
 LEGAL_DATA_REGIONS=
+# Optional. Protects the sign-up with Cloudflare Turnstile. Set both or none.
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+# Optional, only on Vercel. Needs an sb_secret_ key and IP address forwarding enabled in Supabase Auth.
+FORWARD_CLIENT_IP=false
 ```
 
-Set APP_URL to the production origin in Vercel. Configure Google in Supabase Auth and allow the app callback at /api/auth/oauth/google/callback. For email verification, use an SMTP provider and include {{ .Token }} in the signup email template.
+Set APP_URL to the production origin in Vercel. Configure Google in Supabase Auth and allow the app callback at /api/auth/oauth/google/callback. For email verification, use an SMTP provider and include {{ .Token }} in the signup and password recovery email templates. Set the minimum password length to 8 in Supabase Auth too.
 
 The app resolves its origin in order from `APP_URL`, `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`. Use `RECURRING_CRON_TOKEN` as a fallback if `CRON_SECRET` is absent. The optional `FX_RATE_API_URL` defaults to `https://api.frankfurter.dev` and must serve `/v2/rates` like Frankfurter v2. OpenRouter is optional and defaults to `openai/gpt-4o` when `OPENROUTER_CHAT_MODEL` is unset. Next.js sets `NODE_ENV` and production cookies require HTTPS.
 
@@ -452,7 +468,7 @@ Creates and configures recurring-expense support:
 
 ## API Reference
 
-All finance/profile endpoints require an authenticated session cookie.
+All finance/profile endpoints require an authenticated session cookie. Requests that change data must come from Monity's own origin and, if they have a body, use `application/json`. Otherwise the API answers `403 FOREIGN_ORIGIN` or `415 UNSUPPORTED_MEDIA_TYPE`.
 
 ### Auth
 
@@ -462,7 +478,11 @@ All finance/profile endpoints require an authenticated session cookie.
   - body: `{ email, password }`
 - `POST /api/auth/logout`
 - `POST /api/auth/refresh`
-  - body: `{ refreshToken? }` (falls back to refresh cookie)
+  - reads the token only from the refresh cookie
+- `POST /api/auth/password/forgot`
+  - body: `{ email }`. The answer is the same whether the account exists or not.
+- `POST /api/auth/password/reset`
+  - body: `{ email, otp, password }`
 - `POST /api/auth/verify-email`
   - body: `{ email, otp }`
 - `POST /api/auth/resend-verification`
@@ -477,6 +497,8 @@ All finance/profile endpoints require an authenticated session cookie.
 - `PATCH /api/user/me`
 - `DELETE /api/user/me`
   - body: `{ email }`, which must match the account. Deletes the account and all its data permanently.
+- `POST /api/user/password`
+  - body: `{ currentPassword, newPassword }`. Closes the sessions of other devices.
 - `GET /api/user/export` downloads everything Monity keeps about the user as JSON.
 - `POST /api/user/acceptances`
   - body: `{ version }`, the current `LEGAL_VERSION`.
@@ -649,6 +671,7 @@ Public/auth:
 - `/sign-in`
 - `/sign-up`
 - `/verify-email`
+- `/reset-password`
 
 Protected finance pages:
 

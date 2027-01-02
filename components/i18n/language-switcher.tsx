@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import { withoutLocalePrefix } from '@/lib/i18n';
 import { getSupportedLocales, localeFromPathname, useI18n, withLocale } from '@/lib/i18n/client';
-import type { AppLocale } from '@/lib/i18n/config';
+import { type AppLocale, LOCALE_COOKIE_NAME } from '@/lib/i18n/config';
 
 const LOCALE_LABELS: Record<AppLocale, string> = {
   en: '🇺🇸 EN',
@@ -18,6 +18,9 @@ export function LanguageSwitcher({ className }: { className?: string }) {
   const { locale, t } = useI18n();
 
   function onLocaleChange(nextLocale: AppLocale) {
+    // Only a choice is remembered. Until then the language comes from the address or the browser.
+    const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${LOCALE_COOKIE_NAME}=${nextLocale}; Path=/; Max-Age=${60 * 60 * 24 * 365}; SameSite=Lax${secure}`;
     const path = withoutLocalePrefix(pathname || '/');
     const query = searchParams.toString();
     const nextPath = withLocale(nextLocale, query ? `${path}?${query}` : path);

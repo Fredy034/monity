@@ -52,14 +52,18 @@ function sessionResult(result: { data: { user: User | null; session: Session | n
   };
 }
 
-export function createServerInsForgeClient(accessToken?: string | null, admin = false) {
+export function createServerInsForgeClient(
+  accessToken?: string | null,
+  admin = false,
+  extraHeaders: Record<string, string> = {},
+) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = admin ? process.env.SUPABASE_SECRET_KEY : process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) throw new Error('Missing Supabase configuration');
   const storage = new Map<string, string>();
   const storageKey = 'monity-auth';
   const database = createClient(url, key, {
-    global: { headers: accessToken ? { Authorization: 'Bearer ' + accessToken } : {} },
+    global: { headers: { ...extraHeaders, ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}) } },
     auth: {
       storageKey, flowType: 'pkce', autoRefreshToken: false, detectSessionInUrl: false,
       storage: {
@@ -71,6 +75,21 @@ export function createServerInsForgeClient(accessToken?: string | null, admin = 
   });
   const auth = database.auth;
   const verifierKey = storageKey + '-code-verifier';
+
+  /** Uses the session just opened by this client, and then closes every other one. */
+  async function savePassword(opened: Parameters<typeof sessionResult>[0], password: string) {
+    const result = sessionResult(opened);
+    if (result.error || !result.data?.accessToken) return result;
+    const { error } = await auth.updateUser({ password });
+    if (error) {
+      await auth.admin.signOut(result.data.accessToken, 'local');
+      return { data: null, error: authError(error) };
+    }
+    const others = await auth.admin.signOut(result.data.accessToken, 'others');
+    if (others.error) console.error('Could not close the other sessions:', others.error.code);
+    return result;
+  }
+
   return { database, auth: {
     async getCurrentUser() {
       const { data, error } = await auth.getUser(accessToken ?? undefined);
@@ -104,7 +123,22 @@ export function createServerInsForgeClient(accessToken?: string | null, admin = 
       return sessionResult(await auth.exchangeCodeForSession(code));
     },
     async signOut() {
-      if (accessToken) await auth.admin.signOut(accessToken, 'local');
+      if (!accessToken) return { error: null };
+      const { error } = await auth.admin.signOut(accessToken, 'local');
+      return { error: authError(error) };
+    },
+    async sendPasswordReset(email: string) {
+      const { error } = await auth.resetPasswordForEmail(email);
+      return { error: authError(error) };
+    },
+    async resetPassword(input: { email: string; otp: string; password: string }) {
+      return savePassword(await auth.verifyOtp({ email: input.email, token: input.otp, type: 'recovery' }), input.password);
+    },
+    async changePassword(input: { email: string; current: string; password: string }) {
+      return savePassword(
+        await auth.signInWithPassword({ email: input.email, password: input.current }),
+        input.password,
+      );
     },
   }};
 }

@@ -1,33 +1,21 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 
-import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
-import { createServerInsForgeClient } from '@/lib/insforge/client';
+import { jsonError } from '@/lib/insforge/api';
+import { createAuthInsForgeClient } from '@/lib/insforge/auth-client';
 import { persistSessionCookies } from '@/lib/insforge/cookies';
 import { AUTH_REFRESH_COOKIE, upsertUserProfile } from '@/lib/insforge/session';
 import { isUserProfileActive } from '@/lib/insforge/session-policy';
 
-type RefreshPayload = {
-  refreshToken?: string;
-};
-
-export async function POST(request: Request) {
-  let payload: RefreshPayload;
-
-  try {
-    payload = await readJsonBody<RefreshPayload>(request);
-  } catch (error) {
-    return jsonError(400, 'BAD_REQUEST', getErrorMessage(error, 'Invalid request body'));
-  }
-
-  const cookieStore = await cookies();
-  const refreshToken = payload.refreshToken?.trim() ?? cookieStore.get(AUTH_REFRESH_COOKIE)?.value ?? null;
+export async function POST() {
+  // Only from the cookie: a token sent in the body could belong to someone else.
+  const refreshToken = (await cookies()).get(AUTH_REFRESH_COOKIE)?.value;
 
   if (!refreshToken) {
-    return jsonError(400, 'VALIDATION_ERROR', 'refreshToken is required.');
+    return jsonError(401, 'UNAUTHENTICATED', 'You must be signed in to access this resource.');
   }
 
-  const client = createServerInsForgeClient();
+  const client = await createAuthInsForgeClient();
   const { data, error } = await client.auth.refreshSession({ refreshToken });
 
   if (error || !data?.accessToken || !data.user) {
