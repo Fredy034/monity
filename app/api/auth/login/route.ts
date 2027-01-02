@@ -4,6 +4,7 @@ import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { createAuthInsForgeClient } from '@/lib/insforge/auth-client';
 import { persistSessionCookies } from '@/lib/insforge/cookies';
 import { upsertUserProfile } from '@/lib/insforge/session';
+import { logSecurityEvent } from '@/lib/security-log';
 import { isUserProfileActive } from '@/lib/insforge/session-policy';
 
 type LoginPayload = {
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
   });
 
   if (error || !data?.accessToken) {
+    logSecurityEvent('login_failed', { code: error?.error ?? 'unknown', status: error?.statusCode });
     const message = error?.message ?? 'Invalid email or password.';
     return jsonError(error?.statusCode ?? 401, error?.error ?? 'INVALID_CREDENTIALS', message);
   }

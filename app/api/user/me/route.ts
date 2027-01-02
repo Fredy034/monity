@@ -4,6 +4,7 @@ import { createAdminInsForgeClient } from '@/lib/insforge/client';
 import { clearSessionCookies } from '@/lib/insforge/cookies';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
+import { logSecurityEvent } from '@/lib/security-log';
 
 type UpdateProfilePayload = {
   displayName?: string;
@@ -99,5 +100,6 @@ export async function DELETE(request: Request) {
     return jsonError(500, 'USER_DELETE_FAILED', 'Could not delete the account.');
   }
 
+  logSecurityEvent('account_deleted');
   return clearSessionCookies(NextResponse.json({ success: true }));
 }

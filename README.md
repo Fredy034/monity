@@ -221,6 +221,7 @@ insforge/
     009_monthly_movements.sql
     010_security_fixes.sql
     011_privacy.sql
+    012_text_limits.sql
 
 lib/
   api-client.ts
@@ -228,6 +229,7 @@ lib/
   password.ts
   pending-email.ts
   request-guard.ts
+  security-log.ts
   safe-next-path.ts
   use-pending-action.ts
   finance/
@@ -339,7 +341,7 @@ Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_K
 
 1. Install Node.js 24 and pnpm.
 2. Configure `.env.local`.
-3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–011 in order for a fresh database, or only pending scripts for an existing project.
+3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–012 in order for a fresh database, or only pending scripts for an existing project.
 4. Install dependencies and start the app. Run the tests and lint in a separate terminal while the development server is running.
 
 <!-- commands:local -->
@@ -455,7 +457,7 @@ Creates and configures recurring-expense support:
 - recurring generation function and supporting constraints/indexes
 - RLS policies for recurring entities
 
-### Migrations 004–011
+### Migrations 004–012
 
 - 004 adds transaction pagination indexes.
 - 005 adds time zones, currency conversion and `exchange_rates`.
@@ -465,10 +467,11 @@ Creates and configures recurring-expense support:
 - 009 adds `finance_monthly_movements()`, which returns the caller's transactions added up by month, account, category and type.
 - 010 restricts who can generate recurring expenses, checks that referenced rows belong to the same user, copies the profile email from Supabase Auth and isolates failures in the daily job.
 - 011 adds `user_acceptances`, account deletion and the cleanup of old technical records.
+- 012 limits the length of names and descriptions. Existing rows are not changed.
 
 ## API Reference
 
-All finance/profile endpoints require an authenticated session cookie. Requests that change data must come from Monity's own origin and, if they have a body, use `application/json`. Otherwise the API answers `403 FOREIGN_ORIGIN` or `415 UNSUPPORTED_MEDIA_TYPE`.
+All finance/profile endpoints require an authenticated session cookie. Requests that change data must come from Monity's own origin and, if they have a body, use `application/json`. Otherwise the API answers `403 FOREIGN_ORIGIN` or `415 UNSUPPORTED_MEDIA_TYPE`. Names have up to 120 characters and descriptions up to 500. An identifier, date or cursor that is not valid returns `400`. Server failures return a general message, and the detail is only in the server log.
 
 ### Auth
 
@@ -702,4 +705,4 @@ Core request parsing lives in `lib/finance/validation.ts`:
 
 ## License
 
-Private project.
+Public source, all rights reserved. See [LICENSE](LICENSE). Third-party dependencies keep their own licenses.

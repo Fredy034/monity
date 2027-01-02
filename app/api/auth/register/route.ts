@@ -10,6 +10,7 @@ import { recordAcceptance } from '@/lib/legal/acceptance';
 import { verifyCaptcha } from '@/lib/captcha';
 import { getLegalConfig } from '@/lib/legal/config';
 import { isPasswordLengthValid } from '@/lib/password';
+import { logSecurityEvent } from '@/lib/security-log';
 
 type RegisterPayload = {
   email?: string;
@@ -46,6 +47,7 @@ export async function POST(request: Request) {
   }
 
   if (!(await verifyCaptcha(payload.captchaToken))) {
+    logSecurityEvent('captcha_failed');
     return jsonError(400, 'CAPTCHA_FAILED', 'Could not verify that you are a person.');
   }
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { applyRecurringForAllUsers, currentExecutionTime } from '@/lib/finance/recurring';
 import { jsonError } from '@/lib/insforge/api';
+import { logSecurityEvent } from '@/lib/security-log';
 import { createAdminInsForgeClient } from '@/lib/insforge/client';
 
 function resolveCronToken(request: Request) {
@@ -35,6 +36,7 @@ export async function POST(request: Request) {
   const { data, error, failedRates } = await applyRecurringForAllUsers(client, executionTime);
 
   if (error) {
+    logSecurityEvent('recurring_job_failed');
     return jsonError(500, 'RECURRING_JOB_FAILED', error.message);
   }
 
@@ -47,7 +49,7 @@ export async function POST(request: Request) {
   // Absent until migration 010 is applied.
   const failedUsers = Number(result?.failed_users ?? 0);
   if (failedUsers > 0 || failedRates > 0) {
-    console.error('Recurring job finished with failures:', { failedUsers, failedRates });
+    logSecurityEvent('recurring_job_failed', { failedUsers, failedRates });
   }
 
   return NextResponse.json({

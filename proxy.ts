@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 
 import { DEFAULT_LOCALE, LOCALE_COOKIE_NAME, isSupportedLocale } from '@/lib/i18n/config';
 import { refuseApiRequest } from '@/lib/request-guard';
+import { logSecurityEvent } from '@/lib/security-log';
 
 function detectPreferredLocale(request: NextRequest) {
   const cookieLocale = request.cookies.get(LOCALE_COOKIE_NAME)?.value;
@@ -25,6 +26,7 @@ export function proxy(request: NextRequest) {
     const refusal = refuseApiRequest(request);
     if (!refusal) return NextResponse.next();
     const { status, ...body } = refusal;
+    logSecurityEvent('request_refused', { code: refusal.error });
     return NextResponse.json({ ...body, statusCode: status }, { status });
   }
 

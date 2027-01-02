@@ -12,6 +12,7 @@ import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
 import { apiJson, apiRequest } from '@/lib/api-client';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
+import { MAX_NAME_LENGTH } from '@/lib/finance/validation';
 import { useI18n } from '@/lib/i18n/client';
 import { usePendingAction } from '@/lib/use-pending-action';
 
@@ -222,6 +223,7 @@ export function AccountsManager() {
             className={financeUi.input}
             placeholder={t('accounts.namePlaceholder')}
             value={name}
+            maxLength={MAX_NAME_LENGTH}
             onChange={(event) => setName(event.target.value)}
             required
           />
@@ -301,6 +303,7 @@ export function AccountsManager() {
               <input
                 className={financeUi.input}
                 value={editing.name}
+                maxLength={MAX_NAME_LENGTH}
                 onChange={(event) => setEditing({ ...editing, name: event.target.value })}
                 required
               />

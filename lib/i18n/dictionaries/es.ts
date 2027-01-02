@@ -505,6 +505,7 @@ export const es = {
     csvError_missing_adjustment_reason: 'El ajuste requiere un motivo.',
     csvError_invalid_type: 'El tipo debe ser income, expense, transfer o adjustment.',
     csvError_invalid_date: 'Usa una fecha válida con formato AAAA-MM-DD.',
+    csvError_description_too_long: 'Usa una descripción de hasta 500 caracteres.',
     csvError_invalid_amount: 'Ingresa un monto decimal positivo usando punto.',
     csvError_unknown_account: 'No se encontró la cuenta.',
     csvError_ambiguous_account: 'El nombre de cuenta coincide con más de una cuenta.',

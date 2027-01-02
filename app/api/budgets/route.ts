@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { categorySpending, loadMonthlyMovements } from '@/lib/finance/movements';
-import { parseBudgetPayload } from '@/lib/finance/validation';
+import { parseBudgetPayload, parseMonthStart } from '@/lib/finance/validation';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
@@ -12,6 +12,9 @@ export async function GET(request: Request) {
   const { client, session } = auth.ctx;
   const url = new URL(request.url);
   const periodMonth = url.searchParams.get('periodMonth');
+  if (periodMonth && !parseMonthStart(periodMonth)) {
+    return jsonError(400, 'INVALID_FILTER', 'The selected month is not valid.');
+  }
 
   let query = client.database
     .from('budgets')

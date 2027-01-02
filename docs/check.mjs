@@ -32,7 +32,7 @@ try {
   // Copia solo los archivos necesarios para generar y resolver enlaces locales.
   const inputs = ['app','components','docs','lib','insforge/migrations','tests','public',
     'AGENTS.md','README.md','.env.example','package.json','postcss.config.mjs','proxy.ts',
-    'tsconfig.json','vercel.json','.github/workflows']
+    'tsconfig.json','vercel.json','LICENSE','.github/workflows']
   for (const file of inputs) cpSync(join(root,file),join(copy,file),{recursive:true})
   for (const script of ['docs/schema.mjs','docs/generate.mjs']) {
     execFileSync(process.execPath,[script],{cwd:copy,stdio:'inherit'})

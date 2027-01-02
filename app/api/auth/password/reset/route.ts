@@ -6,6 +6,7 @@ import { persistSessionCookies } from '@/lib/insforge/cookies';
 import { upsertUserProfile } from '@/lib/insforge/session';
 import { isUserProfileActive } from '@/lib/insforge/session-policy';
 import { isPasswordLengthValid } from '@/lib/password';
+import { logSecurityEvent } from '@/lib/security-log';
 
 export async function POST(request: Request) {
   const payload = await readJsonBody<Record<string, unknown>>(request).catch(() => null);
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
   if (!profile) return jsonError(500, 'PROFILE_SYNC_FAILED', 'Could not initialize the application profile.');
   if (!isUserProfileActive(profile)) return jsonError(403, 'ACCOUNT_INACTIVE', 'This account is inactive.');
 
+  logSecurityEvent('password_changed');
   return persistSessionCookies(NextResponse.json({ success: true }), {
     accessToken: data.accessToken,
     refreshToken: data.refreshToken ?? null,

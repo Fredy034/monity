@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { validateTransactionDelete } from '@/lib/finance/delete-validation';
-import { parseTransactionPayload } from '@/lib/finance/validation';
+import { parseTransactionPayload, parseUuid } from '@/lib/finance/validation';
 import { verifyTransactionReferences } from '@/lib/finance/transaction-references';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
@@ -12,6 +12,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const { client, session } = auth.ctx;
   const { id } = await params;
+  if (!parseUuid(id)) return jsonError(400, 'INVALID_ID', 'The identifier is not valid.');
 
   let payload: unknown;
   try {
@@ -70,6 +71,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
   const { client, session } = auth.ctx;
   const { id } = await params;
+  if (!parseUuid(id)) return jsonError(400, 'INVALID_ID', 'The identifier is not valid.');
 
   const validation = await validateTransactionDelete(client, session.user.id, id);
   if (!validation.ok) {

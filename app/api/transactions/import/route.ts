@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { parseIsoDate, parseAmount } from '@/lib/finance/validation';
+import { MAX_DESCRIPTION_LENGTH, parseIsoDate, parseAmount } from '@/lib/finance/validation';
 import { categoryNames } from '@/lib/i18n/category-names';
 import { readAllRows } from '@/lib/finance/movements';
 import { parseTransactionCsv } from '@/lib/finance/transaction-csv';
@@ -95,6 +95,7 @@ export async function POST(request: Request) {
     if (!date) errors.push('invalid_date');
     const amount = strictCsvAmount(row.amount);
     if (amount === null || amount === 0 || (type !== 'adjustment' && amount < 0)) errors.push('invalid_amount');
+    if (row.description.trim().length > MAX_DESCRIPTION_LENGTH) errors.push('description_too_long');
     if (type === 'adjustment' && !row.description.trim()) errors.push('missing_adjustment_reason');
     if (type === 'adjustment' && (row.category.trim() || row.destinationAccount.trim() || row.destinationAmount.trim())) {
       errors.push('unexpected_transfer_fields');

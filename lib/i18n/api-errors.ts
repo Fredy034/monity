@@ -66,6 +66,10 @@ export const API_ERROR_TEXT: Record<string, LocalizedText> = {
     en: 'This account still pays recurring expenses. Pause them or move them to another account first.',
     es: 'Esta cuenta todavía paga gastos recurrentes. Páusalos o pásalos a otra cuenta primero.',
   },
+  INVALID_ID: {
+    en: 'That item is not available. Reload the page and try again.',
+    es: 'Ese elemento no está disponible. Recarga la página e inténtalo de nuevo.',
+  },
   PASSWORD_LENGTH: {
     en: 'The password must have between 8 and 72 characters.',
     es: 'La contraseña debe tener entre 8 y 72 caracteres.',
@@ -228,6 +232,11 @@ const AMOUNT_ABOVE_ZERO: LocalizedText = {
 /** VALIDATION_ERROR covers many cases, so these are told apart by the server's message. */
 export const VALIDATION_ERROR_TEXT: Record<string, LocalizedText> = {
   'Invalid payload.': INVALID_FORM,
+  'The name is too long.': { en: 'Use a name of up to 120 characters.', es: 'Usa un nombre de hasta 120 caracteres.' },
+  'The description is too long.': {
+    en: 'Use a description of up to 500 characters.',
+    es: 'Usa una descripción de hasta 500 caracteres.',
+  },
   'At least one field is required for update.': { en: 'There are no changes to save.', es: 'No hay cambios por guardar.' },
   'Account name is required.': { en: 'Enter a name for the account.', es: 'Escribe un nombre para la cuenta.' },
   'Invalid account type.': { en: 'Choose an account type.', es: 'Elige un tipo de cuenta.' },

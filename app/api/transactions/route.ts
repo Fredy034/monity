@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { applyRecurringForUser } from '@/lib/finance/recurring';
 import { verifyTransactionReferences } from '@/lib/finance/transaction-references';
-import { parseTransactionPayload } from '@/lib/finance/validation';
+import { parseIsoDate, parseTransactionFilters, parseTransactionPayload, parseUuid } from '@/lib/finance/validation';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
@@ -32,8 +32,10 @@ function decodeCursor(raw: string | null): TxCursor | null {
 
   try {
     const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Partial<TxCursor>;
-    if (!parsed.transactionDate || !parsed.id) return null;
-    return { transactionDate: parsed.transactionDate, id: parsed.id };
+    // Both values become part of a filter, so nothing else may come with them.
+    const transactionDate = parseIsoDate(parsed.transactionDate);
+    const id = parseUuid(parsed.id);
+    return transactionDate && id ? { transactionDate, id } : null;
   } catch {
     return null;
   }
@@ -55,11 +57,10 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const accountId = url.searchParams.get('accountId');
-  const categoryId = url.searchParams.get('categoryId');
+  const filters = parseTransactionFilters(url.searchParams);
+  if (!filters) return jsonError(400, 'INVALID_FILTER', 'An account, category or date filter is not valid.');
+  const { accountId, categoryId, fromDate, toDate } = filters;
   const filterType = url.searchParams.get('type');
-  const fromDate = url.searchParams.get('fromDate');
-  const toDate = url.searchParams.get('toDate');
   const search = url.searchParams.get('search')?.trim();
   const minAmount = parseAmountFilter(url.searchParams.get('minAmount'));
   const maxAmount = parseAmountFilter(url.searchParams.get('maxAmount'));

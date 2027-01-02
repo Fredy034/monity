@@ -11,6 +11,18 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+/** The same limits as the forms. Migration 012 keeps wider ones in the database. */
+export const MAX_NAME_LENGTH = 120;
+export const MAX_DESCRIPTION_LENGTH = 500;
+
+const NAME_TOO_LONG = { ok: false as const, message: 'The name is too long.' };
+
+export function parseUuid(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const value = input.trim();
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : null;
+}
+
 export function parseCurrency(input: unknown): string | null {
   if (typeof input !== 'string') return null;
   const value = input.trim().toUpperCase();
@@ -64,6 +76,7 @@ export function parseAccountPayload(input: unknown) {
   const isActive = typeof input.isActive === 'boolean' ? input.isActive : true;
 
   if (!name) return { ok: false as const, message: 'Account name is required.' };
+  if (name.length > MAX_NAME_LENGTH) return NAME_TOO_LONG;
   if (!ACCOUNT_TYPES.includes(type as AccountType)) {
     return { ok: false as const, message: 'Invalid account type.' };
   }
@@ -91,6 +104,8 @@ export function parseCategoryPayload(input: unknown) {
   const icon = typeof input.icon === 'string' ? input.icon.trim() : null;
 
   if (!name) return { ok: false as const, message: 'Category name is required.' };
+  if (name.length > MAX_NAME_LENGTH) return NAME_TOO_LONG;
+  if ((color?.length ?? 0) > 40 || (icon?.length ?? 0) > 40) return { ok: false as const, message: 'Invalid payload.' };
   if (!CATEGORY_TYPES.includes(type as 'income' | 'expense')) {
     return { ok: false as const, message: 'Invalid category type.' };
   }
@@ -109,21 +124,28 @@ export function parseCategoryPayload(input: unknown) {
 export function parseTransactionPayload(input: unknown) {
   if (!isObject(input)) return { ok: false as const, message: 'Invalid payload.' };
 
-  const accountId = typeof input.accountId === 'string' ? input.accountId.trim() : '';
-  const categoryId = typeof input.categoryId === 'string' ? input.categoryId.trim() : '';
-  const transferAccountId = typeof input.transferAccountId === 'string' ? input.transferAccountId.trim() : '';
+  const accountId = parseUuid(input.accountId) ?? '';
+  const categoryId = parseUuid(input.categoryId) ?? '';
+  const transferAccountId = parseUuid(input.transferAccountId) ?? '';
   const transferAmount = input.transferAmount === undefined ? null : parseAmount(input.transferAmount);
   const type = typeof input.type === 'string' ? input.type.trim() : '';
   const amount = parseAmount(input.amount);
   const description = typeof input.description === 'string' ? input.description.trim() : null;
   const transactionDate = parseIsoDate(input.transactionDate);
 
+  // An unknown value must not be taken for an empty one.
+  if ((input.categoryId && !categoryId) || (input.transferAccountId && !transferAccountId)) {
+    return { ok: false as const, message: 'Invalid payload.' };
+  }
   if (!accountId) return { ok: false as const, message: 'Associated account is required.' };
   if (!TRANSACTION_TYPES.includes(type as TransactionType)) {
     return { ok: false as const, message: 'Invalid transaction type.' };
   }
   if (amount === null || amount === 0 || (type !== 'adjustment' && amount < 0)) {
     return { ok: false as const, message: 'Invalid transaction amount.' };
+  }
+  if ((description?.length ?? 0) > MAX_DESCRIPTION_LENGTH) {
+    return { ok: false as const, message: 'The description is too long.' };
   }
   if (!transactionDate) return { ok: false as const, message: 'Invalid transaction date.' };
   if (type === 'transfer') {
@@ -163,7 +185,7 @@ export function parseTransactionPayload(input: unknown) {
 export function parseBudgetPayload(input: unknown) {
   if (!isObject(input)) return { ok: false as const, message: 'Invalid payload.' };
 
-  const categoryId = typeof input.categoryId === 'string' ? input.categoryId.trim() : '';
+  const categoryId = parseUuid(input.categoryId) ?? '';
   const periodMonth = parseMonthStart(input.periodMonth);
   const limitAmount = parseAmount(input.limitAmount);
   const currency = parseCurrency(input.currency);
@@ -190,8 +212,8 @@ export function parseRecurringExpensePayload(input: unknown) {
   if (!isObject(input)) return { ok: false as const, message: 'Invalid payload.' };
 
   const name = typeof input.name === 'string' ? input.name.trim() : '';
-  const accountId = typeof input.accountId === 'string' ? input.accountId.trim() : '';
-  const categoryId = typeof input.categoryId === 'string' ? input.categoryId.trim() : '';
+  const accountId = parseUuid(input.accountId) ?? '';
+  const categoryId = parseUuid(input.categoryId) ?? '';
   const amount = parseAmount(input.amount);
   const currency = parseCurrency(input.currency ?? 'USD');
   const frequency = typeof input.frequency === 'string' ? input.frequency.trim() : 'monthly';
@@ -200,6 +222,7 @@ export function parseRecurringExpensePayload(input: unknown) {
   const timezone = parseTimeZone(input.timeZone ?? 'UTC');
 
   if (!name) return { ok: false as const, message: 'Recurring expense name is required.' };
+  if (name.length > MAX_NAME_LENGTH) return NAME_TOO_LONG;
   if (!accountId) return { ok: false as const, message: 'Associated account is required.' };
   if (!categoryId) return { ok: false as const, message: 'Associated category is required.' };
   if (amount === null || amount <= 0) return { ok: false as const, message: 'Amount must be greater than 0.' };
@@ -245,17 +268,18 @@ export function parseRecurringExpenseUpdatePayload(input: unknown) {
   if ('name' in input) {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (!name) return { ok: false as const, message: 'Recurring expense name is required.' };
+    if (name.length > MAX_NAME_LENGTH) return NAME_TOO_LONG;
     next.name = name;
   }
 
   if ('accountId' in input) {
-    const accountId = typeof input.accountId === 'string' ? input.accountId.trim() : '';
+    const accountId = parseUuid(input.accountId) ?? '';
     if (!accountId) return { ok: false as const, message: 'Associated account is required.' };
     next.account_id = accountId;
   }
 
   if ('categoryId' in input) {
-    const categoryId = typeof input.categoryId === 'string' ? input.categoryId.trim() : '';
+    const categoryId = parseUuid(input.categoryId) ?? '';
     if (!categoryId) return { ok: false as const, message: 'Associated category is required.' };
     next.category_id = categoryId;
   }
@@ -317,6 +341,20 @@ export function parseRecurringExpenseUpdatePayload(input: unknown) {
   }
 
   return { ok: true as const, value: next };
+}
+
+/** Filters that reach the database as an identifier or a date. Null when one is not valid. */
+export function parseTransactionFilters(params: URLSearchParams) {
+  const read = (key: string, parse: (input: unknown) => string | null) => {
+    const raw = params.get(key);
+    return raw ? { value: parse(raw), ok: parse(raw) !== null } : { value: null, ok: true };
+  };
+  const accountId = read('accountId', parseUuid);
+  const categoryId = read('categoryId', parseUuid);
+  const fromDate = read('fromDate', parseIsoDate);
+  const toDate = read('toDate', parseIsoDate);
+  if (![accountId, categoryId, fromDate, toDate].every((item) => item.ok)) return null;
+  return { accountId: accountId.value, categoryId: categoryId.value, fromDate: fromDate.value, toDate: toDate.value };
 }
 
 export function signedAmount(type: TransactionType, amount: number): number {

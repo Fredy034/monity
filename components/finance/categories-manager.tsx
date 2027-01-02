@@ -11,6 +11,7 @@ import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
 import { apiJson, apiRequest } from '@/lib/api-client';
 import { localizeCategories } from '@/lib/i18n/category-names';
+import { MAX_NAME_LENGTH } from '@/lib/finance/validation';
 import { useI18n } from '@/lib/i18n/client';
 import { usePendingAction } from '@/lib/use-pending-action';
 
@@ -147,6 +148,7 @@ export function CategoriesManager() {
             className={financeUi.input}
             placeholder={t('categories.namePlaceholder')}
             value={name}
+            maxLength={MAX_NAME_LENGTH}
             onChange={(event) => setName(event.target.value)}
             required
           />
@@ -234,6 +236,7 @@ export function CategoriesManager() {
                 className={financeUi.input}
                 value={editingName}
                 data-autofocus
+                maxLength={MAX_NAME_LENGTH}
                 onChange={(event) => setEditingName(event.target.value)}
                 required
               />

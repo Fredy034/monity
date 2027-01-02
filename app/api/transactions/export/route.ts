@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { applyRecurringForUser } from '@/lib/finance/recurring';
 import { serializeTransactionCsv, TRANSACTION_CSV_HEADERS } from '@/lib/finance/transaction-csv';
+import { parseTransactionFilters } from '@/lib/finance/validation';
 import { jsonError } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
@@ -16,11 +17,10 @@ export async function GET(request: Request) {
   if (generation.error) return jsonError(500, 'RECURRING_GENERATION_FAILED', generation.error.message);
 
   const url = new URL(request.url);
-  const accountId = url.searchParams.get('accountId');
-  const categoryId = url.searchParams.get('categoryId');
+  const filters = parseTransactionFilters(url.searchParams);
+  if (!filters) return jsonError(400, 'INVALID_FILTER', 'An account, category or date filter is not valid.');
+  const { accountId, categoryId, fromDate, toDate } = filters;
   const type = url.searchParams.get('type');
-  const fromDate = url.searchParams.get('fromDate');
-  const toDate = url.searchParams.get('toDate');
   const search = url.searchParams.get('search')?.trim();
   const minAmount = Number(url.searchParams.get('minAmount'));
   const maxAmount = Number(url.searchParams.get('maxAmount'));

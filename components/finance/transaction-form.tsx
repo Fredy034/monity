@@ -9,6 +9,7 @@ import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
 import { apiRequest } from '@/lib/api-client';
 import { localDateOnly } from '@/lib/finance/dates';
+import { MAX_DESCRIPTION_LENGTH } from '@/lib/finance/validation';
 import { useI18n } from '@/lib/i18n/client';
 import { usePendingAction } from '@/lib/use-pending-action';
 
@@ -251,6 +252,7 @@ export function TransactionForm({
           placeholder={t(isAdjustment ? 'transactions.adjustmentPlaceholder' : 'transactions.descriptionPlaceholder')}
           required={isAdjustment}
           value={description}
+          maxLength={MAX_DESCRIPTION_LENGTH}
           onChange={(event) => setDescription(event.target.value)}
         />
       </Field>
