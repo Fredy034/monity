@@ -54,7 +54,7 @@ Para añadir una regla de negocio, empieza en [lib/finance](../lib/finance/) y r
 
 ## Modelo de datos
 
-El diagrama incluye las 13 tablas públicas de las migraciones 001 a 011. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
+El diagrama incluye las 13 tablas públicas de las migraciones 001 a 012. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
 
 Una clave primaria (PK) identifica una fila. Una clave foránea (FK) apunta a otra fila. NULL indica que la columna admite un valor ausente. En Mermaid, || significa uno, o| cero o uno y o{ cero o muchos. El guion bajo en NUMERIC(14_2) representa la coma de NUMERIC(14,2), un número de hasta 14 dígitos con dos decimales.
 
@@ -421,7 +421,7 @@ Google, el correo real, la agenda y la configuración de Supabase requieren las 
 
 ### Migraciones y publicación
 
-1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 011 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes, 009 la suma de movimientos y [010](../insforge/migrations/010_security_fixes.sql) refuerza permisos y referencias. [011](../insforge/migrations/011_privacy.sql) añade aceptaciones, eliminación de cuentas y limpieza de registros técnicos. La aplicación funciona antes y después de aplicar 010. Sin 011 no se puede eliminar una cuenta y el aviso de IA se muestra cada vez.
+1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 012 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes, 009 la suma de movimientos y [010](../insforge/migrations/010_security_fixes.sql) refuerza permisos y referencias. [011](../insforge/migrations/011_privacy.sql) añade aceptaciones, eliminación de cuentas y limpieza de registros técnicos. [012](../insforge/migrations/012_text_limits.sql) limita la longitud de los textos nuevos. La aplicación funciona antes y después de aplicar 010 y 012. Sin 011 no se puede eliminar una cuenta y el aviso de IA se muestra cada vez.
 2. Antes de publicar, revisa la asignación de moneda de presupuestos antiguos en [007](../insforge/migrations/007_finance_multi_currency_transfers.sql). Usa la primera cuenta del usuario o USD. Los ajustes requieren 008. Los scripts de package.json carecen de una fase automática de migración.
 3. Si GitHub está conectado a Vercel, revisa la rama de producción y las variables por entorno en el proyecto. Un cambio enviado a una rama de trabajo puede generar una vista previa. Tras las pruebas y la migración compatible, integra el cambio en la rama configurada para producción. Vercel compila y publica según esa configuración.
 4. La publicación manual requiere la herramienta de línea de comandos de Vercel, autenticación y proyecto vinculado. El siguiente comando publica en producción. Comprueba antes el proyecto de destino. La conexión con GitHub, la rama, las variables y el estado de la base publicada dependen de la configuración externa.
@@ -458,6 +458,12 @@ Compara initial_balance y las filas de transactions para la cuenta, incluyendo t
 2. Un 200 informa execution_time y processed_users, el número de usuarios procesados. failed_users cuenta los que fallaron sin detener al resto (desde la migración 010) y failed_rates los pares de monedas sin respuesta. Comprueba el registro de la tarea antes de abrir el panel, porque esa visita también genera movimientos.
 3. En una base de pruebas, prepara una regla activa que venza hoy. Comprueba zona, start_date, frequency_effective_from, historial de importes y tasa. Busca la fecha en recurring_expense_occurrences y su gasto en transactions. Repite la ejecución y confirma una sola pareja de filas.
 4. Si se borró la transacción, [003](../insforge/migrations/003_recurring_expenses.sql) permite que transaction_id quede vacío. La ocurrencia existente sigue bloqueando otra inserción. Si falta el importe inicial, revisa el error de la segunda escritura en [POST](../app/api/recurring-expenses/route.ts).
+
+### Errores y eventos de seguridad
+
+Cuando algo falla en el servidor, la respuesta lleva un código y un mensaje general. El detalle queda en el registro de Vercel como una línea JSON escrita por [security-log](../lib/security-log.ts), sin correos, importes ni identificadores de personas. Busca el campo event: api_error, login_failed, account_inactive, captcha_failed, request_refused, password_changed, account_deleted o recurring_job_failed. Conviene crear una alerta para recurring_job_failed.
+
+Cada pull request ejecuta [revisiones de seguridad](../.github/workflows/security.yml): lint, avisos en dependencias de producción y CodeQL. Si aparece un aviso nuevo sin solución publicada, la revisión fallará hasta que exista o se decida qué hacer.
 
 ## Guía sin conexión
 

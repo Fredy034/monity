@@ -5,6 +5,7 @@ import { createAuthInsForgeClient } from '@/lib/insforge/auth-client';
 import { persistSessionCookies } from '@/lib/insforge/cookies';
 import { getApiSessionContext } from '@/lib/insforge/route-session';
 import { isPasswordLengthValid } from '@/lib/password';
+import { logSecurityEvent } from '@/lib/security-log';
 
 /** Changes the password and closes the sessions of other devices. */
 export async function POST(request: Request) {
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
     return jsonError(error?.statusCode ?? 400, error?.error ?? 'PASSWORD_CHANGE_FAILED', 'Could not change the password.');
   }
 
+  logSecurityEvent('password_changed');
   return persistSessionCookies(NextResponse.json({ success: true }), {
     accessToken: data.accessToken,
     refreshToken: data.refreshToken ?? null,

@@ -1,6 +1,17 @@
 import { NextResponse } from 'next/server';
 
-export function jsonError(status: number, error: string, message: string, nextActions?: string) {
+import { logSecurityEvent, redactDetail } from '@/lib/security-log';
+
+/** The detail of a server failure stays in the log: it can name tables and rules of the database. */
+export function jsonError(status: number, error: string, detail: string, nextActions?: string) {
+  let message = detail;
+  if (status >= 500) {
+    logSecurityEvent('api_error', { code: error, status, detail: redactDetail(detail) });
+    message = 'The request could not be completed. Try again later.';
+  } else if (error === 'ACCOUNT_INACTIVE') {
+    logSecurityEvent('account_inactive');
+  }
+
   return NextResponse.json(
     {
       error,

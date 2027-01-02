@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { validateRecurringExpenseDelete } from '@/lib/finance/delete-validation';
 import { applyRecurringForUser, ensureExchangeRatesAvailable, todayDateOnly } from '@/lib/finance/recurring';
-import { parseRecurringExpenseUpdatePayload } from '@/lib/finance/validation';
+import { parseRecurringExpenseUpdatePayload, parseUuid } from '@/lib/finance/validation';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
@@ -22,8 +22,8 @@ async function verifyReferences(
       .eq('user_id', userId)
       .maybeSingle();
 
-    if (error) return { ok: false as const, message: error.message };
-    if (!data) return { ok: false as const, message: 'Invalid account reference.' };
+    if (error) return { ok: false as const, status: 500, message: error.message };
+    if (!data) return { ok: false as const, status: 400, message: 'Invalid account reference.' };
 
     accountCurrency = data.currency;
   }
@@ -37,8 +37,8 @@ async function verifyReferences(
       .or(`user_id.eq.${userId},user_id.is.null`)
       .maybeSingle();
 
-    if (error) return { ok: false as const, message: error.message };
-    if (!data) return { ok: false as const, message: 'Invalid category reference.' };
+    if (error) return { ok: false as const, status: 500, message: error.message };
+    if (!data) return { ok: false as const, status: 400, message: 'Invalid category reference.' };
   }
 
   return { ok: true as const, accountCurrency };
@@ -50,6 +50,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const { client, session } = auth.ctx;
   const { id } = await params;
+  if (!parseUuid(id)) return jsonError(400, 'INVALID_ID', 'The identifier is not valid.');
 
   let payload: unknown;
   try {
@@ -84,7 +85,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const refs = await verifyReferences(client, session.user.id, parsed.value.account_id, parsed.value.category_id);
   if (!refs.ok) {
-    return jsonError(400, 'INVALID_REFERENCE', refs.message);
+    return jsonError(refs.status, 'INVALID_REFERENCE', refs.message);
   }
 
   const targetAccountId = parsed.value.account_id ?? existing.account_id;
@@ -238,6 +239,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
   const { client, session } = auth.ctx;
   const { id } = await params;
+  if (!parseUuid(id)) return jsonError(400, 'INVALID_ID', 'The identifier is not valid.');
 
   const validation = await validateRecurringExpenseDelete(client, session.user.id, id);
   if (!validation.ok) {

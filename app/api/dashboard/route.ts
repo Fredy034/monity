@@ -4,6 +4,7 @@ import { applyRecurringForUser } from '@/lib/finance/recurring';
 import { accumulateMonthlyBalance, buildCategoryTrend, buildDashboardComparisons } from '@/lib/finance/dashboard-analytics';
 import { loadMonthlyMovements, movementByAccount } from '@/lib/finance/movements';
 import { signedAmount, type TransactionType } from '@/lib/finance/validation';
+import { parseUuid } from '@/lib/finance/validation';
 import { jsonError } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
@@ -61,7 +62,10 @@ export async function GET(request: Request) {
   const now = new Date();
   const selectedYear = parseYear(url.searchParams.get('year'), now.getUTCFullYear());
   const selectedMonth = parseMonth(url.searchParams.get('month'), now.getUTCMonth() + 1);
-  const selectedAccountId = url.searchParams.get('accountId');
+  const selectedAccountId = url.searchParams.get('accountId') || null;
+  if (selectedAccountId && !parseUuid(selectedAccountId)) {
+    return jsonError(400, 'INVALID_FILTER', 'The selected account is not valid.');
+  }
   const requestedCurrency = url.searchParams.get('currency');
 
   const selectedMonthStart = monthStart(selectedYear, selectedMonth);

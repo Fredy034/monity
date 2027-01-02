@@ -273,6 +273,27 @@ test('from sign-up to a correct balance', async (t) => {
     assert.deepEqual(page.headers.getSetCookie(), []);
   });
 
+  await t.test('a request that is not valid gets a clear answer without details of the database', async () => {
+    const cursor = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const injected = cursor({ transactionDate: '2027-01-01,amount.gt.0', id: account.id });
+    for (const path of [`/transactions?cursor=${injected}`, '/transactions?accountId=x', '/transactions?fromDate=ayer', '/transactions/export?toDate=2027-02-30', '/budgets?periodMonth=x', '/dashboard?accountId=x']) {
+      const answer = await ana.api(path).catch(() => ({ status: 200 }));
+      assert.ok(answer.status < 500, `${path} ${answer.status}`);
+      assert.doesNotMatch(JSON.stringify(answer), /syntax|relation|constraint|column/i, path);
+    }
+    assert.equal((await ana.api(`/transactions?cursor=${injected}`)).error, 'INVALID_CURSOR');
+    assert.equal((await ana.api('/accounts/x', 'DELETE')).error, 'INVALID_ID');
+    const first = await ana.api('/transactions?pageSize=1');
+    const second = await ana.api(`/transactions?pageSize=1&cursor=${first.page.nextCursor}`);
+    assert.equal(second.status, 200);
+    assert.notEqual(second.data[0].id, first.data[0].id);
+
+    const long = { name: 'a'.repeat(121), type: 'bank', currency: 'EUR', initialBalance: 0 };
+    assert.equal((await ana.api('/accounts', 'POST', long)).status, 400);
+    const direct = { user_id: ana.userId, name: 'a'.repeat(201), type: 'bank', currency: 'EUR' };
+    assert.equal((await ana.supabase('/accounts', 'POST', direct)).status, 400);
+  });
+
   await t.test('no totals leave for the AI before the person accepts the notice', async () => {
     const body = { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1, currency: 'EUR' };
     assert.equal((await ana.api('/insights', 'POST', body)).error, 'AI_NOTICE_REQUIRED');

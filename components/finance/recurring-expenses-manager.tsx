@@ -13,6 +13,7 @@ import { formatDateOnly } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { formatDateOnlyInTimeZone } from '@/lib/finance/recurring';
 import { localizeCategories } from '@/lib/i18n/category-names';
+import { MAX_NAME_LENGTH } from '@/lib/finance/validation';
 import { useI18n } from '@/lib/i18n/client';
 import { usePendingAction } from '@/lib/use-pending-action';
 
@@ -322,6 +323,7 @@ export function RecurringExpensesManager() {
           <input
             className={financeUi.input}
             value={name}
+            maxLength={MAX_NAME_LENGTH}
             onChange={(event) => setName(event.target.value)}
             placeholder={t('recurring.namePlaceholder')}
             required
@@ -512,6 +514,7 @@ export function RecurringExpensesManager() {
                     <input
                       className={financeUi.input}
                       value={editName}
+                      maxLength={MAX_NAME_LENGTH}
                       onChange={(event) => setEditName(event.target.value)}
                     />
                   </Field>

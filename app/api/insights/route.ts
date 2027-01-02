@@ -11,6 +11,7 @@ import {
 } from '@/lib/finance/ai-insights';
 import { financePeriodDateRange, normalizeFinancePeriod, shiftFinancePeriod } from '@/lib/finance/period';
 import { loadMonthlyMovements } from '@/lib/finance/movements';
+import { parseUuid } from '@/lib/finance/validation';
 import { jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 import { AI_NOTICE_VERSION, hasAccepted, recordAcceptance } from '@/lib/legal/acceptance';
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
   if (period.year !== Number(body.year) || period.month !== Number(body.month)) {
     return jsonError(400, 'INVALID_INSIGHT_PERIOD', 'Select a valid month and year.');
   }
-  const accountId = typeof body.accountId === 'string' && body.accountId ? body.accountId : null;
+  const accountId = parseUuid(body.accountId);
   if (body.accountId !== undefined && !accountId) {
     return jsonError(400, 'INVALID_ACCOUNT_SCOPE', 'The selected account is not valid.');
   }
