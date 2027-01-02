@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
-import { createServerInsForgeClient, getAppUrl } from '@/lib/insforge/client';
+import { createAuthInsForgeClient } from '@/lib/insforge/auth-client';
+import { getAppUrl } from '@/lib/insforge/client';
 
 type ResendPayload = {
   email?: string;
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
     return jsonError(400, 'VALIDATION_ERROR', 'Email is required.');
   }
 
-  const client = createServerInsForgeClient();
+  const client = await createAuthInsForgeClient();
   const { data, error } = await client.auth.resendVerificationEmail({
     email,
     redirectTo: `${getAppUrl()}/verify-email`,

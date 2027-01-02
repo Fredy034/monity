@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 
+import { ChangePasswordForm } from '@/components/finance/change-password-form';
 import { PrivacyControls } from '@/components/finance/privacy-controls';
 import { financeUi } from '@/components/finance/ui';
 import { Field } from '@/components/ui/field';
@@ -131,6 +132,7 @@ export function ProfileSettingsForm({ initialDisplayName, initialEmail, avatarUr
             </div>
           </form>
         </section>
+        <ChangePasswordForm />
         <PrivacyControls email={initialEmail} />
       </div>
 

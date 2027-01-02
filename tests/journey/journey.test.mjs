@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 
 const { JOURNEY_APP_URL, JOURNEY_SUPABASE_URL, JOURNEY_DB_CONTAINER, JOURNEY_CRON_SECRET } = process.env;
@@ -202,6 +203,74 @@ test('from sign-up to a correct balance', async (t) => {
     assert.equal((await sol.api('/user/acceptances', 'POST', { version: 'journey-1' })).status, 201);
     assert.equal((await sol.api('/accounts')).status, 200);
     assert.deepEqual((await ana.supabase(`/user_acceptances?user_id=eq.${sol.userId}`)).data, []);
+  });
+
+  await t.test('signing out ends the session even when the access token is no longer valid', async () => {
+    const { cookie } = await signUp('rio@example.com');
+    const refresh = cookie.match(/monity_refresh_token=[^;]+/)[0];
+    const post = (path, headers, body) => fetch(`${JOURNEY_APP_URL}/api/auth/${path}`, { method: 'POST', headers, body });
+    assert.equal((await post('logout', { cookie: `monity_access_token=expired; ${refresh}` })).status, 200);
+    assert.notEqual((await post('refresh', { cookie: refresh })).status, 200);
+
+    // Nor does a token sent in the body open a session.
+    const other = (await signUp('mar@example.com')).cookie.match(/monity_refresh_token=([^;]+)/)[1];
+    const body = JSON.stringify({ refreshToken: other });
+    assert.equal((await post('refresh', { 'Content-Type': 'application/json' }, body)).status, 401);
+  });
+
+  await t.test('another site cannot sign a person in to its own account', async () => {
+    const attempt = (headers) => fetch(`${JOURNEY_APP_URL}/api/auth/login`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ email: 'ana@example.com', password: PASSWORD }),
+    });
+    assert.equal((await attempt({ 'Content-Type': 'text/plain', Origin: 'https://other.example' })).status, 403);
+    assert.equal((await attempt({ 'Content-Type': 'text/plain' })).status, 415);
+    assert.equal((await attempt({ 'Content-Type': 'application/json', Origin: JOURNEY_APP_URL })).status, 200);
+  });
+
+  await t.test('a password needs 8 characters and can be changed and recovered', async () => {
+    const email = 'paz@example.com';
+    const call = (path, body, cookie = '') => fetch(`${JOURNEY_APP_URL}/api${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify(body),
+    });
+    const weak = await call('/auth/register', { email, password: 'aaaaaa', legalVersion: 'journey-1' });
+    assert.equal((await weak.json()).error, 'PASSWORD_LENGTH');
+
+    const paz = await signUp(email);
+    const wrong = await call('/user/password', { currentPassword: 'Otra-1234567', newPassword: 'Nueva-1234567' }, paz.cookie);
+    assert.equal((await wrong.json()).error, 'WRONG_CURRENT_PASSWORD');
+    assert.equal((await call('/user/password', { currentPassword: PASSWORD, newPassword: 'Nueva-1234567' }, paz.cookie)).status, 200);
+    // The session of the other device is closed.
+    assert.notEqual((await call('/auth/refresh', {}, paz.cookie.match(/monity_refresh_token=[^;]+/)[0])).status, 200);
+    assert.equal((await call('/auth/login', { email, password: PASSWORD })).ok, false);
+
+    const unknown = await call('/auth/password/forgot', { email: 'nadie@example.com' });
+    const known = await call('/auth/password/forgot', { email });
+    assert.deepEqual([known.status, await known.text()], [unknown.status, await unknown.text()]);
+
+    // There is no mailbox here, so the code is found from the hash that Supabase Auth keeps.
+    const hash = sql(`SELECT recovery_token FROM auth.users WHERE id = '${paz.userId}'`).replace('pkce_', '');
+    let otp;
+    for (let code = 0; code < 1e6 && !otp; code += 1) {
+      const text = String(code).padStart(6, '0');
+      if (createHash('sha224').update(email + text).digest('hex') === hash) otp = text;
+    }
+    assert.ok(otp);
+    const wrongCode = otp === '000000' ? '000001' : '000000';
+    assert.equal((await call('/auth/password/reset', { email, otp: wrongCode, password: 'Final-1234567' })).ok, false);
+    assert.equal((await call('/auth/password/reset', { email, otp, password: 'Final-1234567' })).status, 200);
+    assert.equal((await call('/auth/login', { email, password: 'Final-1234567' })).status, 200);
+  });
+
+  await t.test('pages protect themselves and do not store the language without a choice', async () => {
+    const page = await fetch(`${JOURNEY_APP_URL}/es/sign-in`);
+    assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(page.headers.get('x-powered-by'), null);
+    assert.deepEqual(page.headers.getSetCookie(), []);
   });
 
   await t.test('no totals leave for the AI before the person accepts the notice', async () => {

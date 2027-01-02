@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
-import { createServerInsForgeClient } from '@/lib/insforge/client';
+import { createAuthInsForgeClient } from '@/lib/insforge/auth-client';
 import { persistSessionCookies } from '@/lib/insforge/cookies';
 import { upsertUserProfile } from '@/lib/insforge/session';
 import { isUserProfileActive } from '@/lib/insforge/session-policy';
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     return jsonError(400, 'VALIDATION_ERROR', 'Email and password are required.');
   }
 
-  const client = createServerInsForgeClient();
+  const client = await createAuthInsForgeClient();
   const { data, error } = await client.auth.signInWithPassword({
     email,
     password,

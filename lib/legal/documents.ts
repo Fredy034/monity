@@ -11,6 +11,13 @@ export type LegalDocumentName = 'privacy' | 'terms';
 export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, config: LegalConfig): LegalDocument {
   const { controller, contactEmail, dataRegions } = config;
 
+  const captcha = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
+    ? {
+        es: ' Cloudflare comprueba en el registro que eres una persona y recibe datos técnicos de tu navegador.',
+        en: ' Cloudflare checks at sign-up that you are a person and receives technical data from your browser.',
+      }
+    : { es: '', en: '' };
+
   const documents: Record<AppLocale, Record<LegalDocumentName, LegalDocument>> = {
     es: {
       privacy: {
@@ -48,7 +55,7 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
           {
             heading: 'Quién más interviene y dónde',
             paragraphs: [
-              'Supabase guarda la base de datos y gestiona el acceso. Vercel aloja la aplicación. Google interviene si eliges entrar con tu cuenta de Google. OpenRouter y el proveedor del modelo intervienen si pides un análisis con IA. El servicio de tipos de cambio solo recibe códigos de moneda.',
+              `Supabase guarda la base de datos y gestiona el acceso. Vercel aloja la aplicación. Google interviene si eliges entrar con tu cuenta de Google. OpenRouter y el proveedor del modelo intervienen si pides un análisis con IA. El servicio de tipos de cambio solo recibe códigos de moneda.${captcha.es}`,
               `Estos proveedores tratan datos fuera de Colombia. Ubicaciones: ${dataRegions}.`,
             ],
           },
@@ -70,8 +77,8 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
           {
             heading: 'Cookies y almacenamiento en tu dispositivo',
             paragraphs: [
-              'Monity usa solo cookies propias y necesarias: dos mantienen tu sesión, hasta 30 días, y una temporal de diez minutos protege el acceso con Google. Otra recuerda el idioma durante un año.',
-              'El navegador guarda también preferencias de pantalla, como el tema o si ocultas los importes. No hay cookies de publicidad ni de analítica.',
+              'Monity usa solo cookies propias y necesarias: dos mantienen tu sesión, hasta 30 días, y una temporal de diez minutos protege el acceso con Google. Otra recuerda durante un año el idioma, solo si lo eliges.',
+              'El navegador guarda también preferencias de pantalla, como el tema o si ocultas los importes, y tu correo mientras verificas la cuenta. No hay cookies de publicidad ni de analítica.',
             ],
           },
           {
@@ -163,7 +170,7 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
           {
             heading: 'Who else takes part, and where',
             paragraphs: [
-              'Supabase stores the database and manages sign-in. Vercel hosts the app. Google takes part if you choose to sign in with your Google account. OpenRouter and the model provider take part if you ask for an AI analysis. The exchange rate service only receives currency codes.',
+              `Supabase stores the database and manages sign-in. Vercel hosts the app. Google takes part if you choose to sign in with your Google account. OpenRouter and the model provider take part if you ask for an AI analysis. The exchange rate service only receives currency codes.${captcha.en}`,
               `These providers process data outside Colombia. Locations: ${dataRegions}.`,
             ],
           },
@@ -185,8 +192,8 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
           {
             heading: 'Cookies and storage on your device',
             paragraphs: [
-              'Monity only uses its own necessary cookies: two keep your session, for up to 30 days, and a temporary one of ten minutes protects sign-in with Google. Another one remembers the language for a year.',
-              'The browser also keeps display preferences, such as the theme or whether amounts are hidden. There are no advertising or analytics cookies.',
+              'Monity only uses its own necessary cookies: two keep your session, for up to 30 days, and a temporary one of ten minutes protects sign-in with Google. Another one remembers the language for a year, only if you choose it.',
+              'The browser also keeps display preferences, such as the theme or whether amounts are hidden, and your email while you verify the account. There are no advertising or analytics cookies.',
             ],
           },
           {

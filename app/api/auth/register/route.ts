@@ -1,18 +1,22 @@
 import { NextResponse } from 'next/server';
 
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
-import { createAdminInsForgeClient, createServerInsForgeClient, getAppUrl } from '@/lib/insforge/client';
+import { createAuthInsForgeClient } from '@/lib/insforge/auth-client';
+import { createAdminInsForgeClient, getAppUrl } from '@/lib/insforge/client';
 import { persistSessionCookies } from '@/lib/insforge/cookies';
 import { upsertUserProfile } from '@/lib/insforge/session';
 import { isUserProfileActive } from '@/lib/insforge/session-policy';
 import { recordAcceptance } from '@/lib/legal/acceptance';
+import { verifyCaptcha } from '@/lib/captcha';
 import { getLegalConfig } from '@/lib/legal/config';
+import { isPasswordLengthValid } from '@/lib/password';
 
 type RegisterPayload = {
   email?: string;
   password?: string;
   name?: string;
   legalVersion?: string;
+  captchaToken?: string;
 };
 
 export async function POST(request: Request) {
@@ -32,12 +36,20 @@ export async function POST(request: Request) {
     return jsonError(400, 'VALIDATION_ERROR', 'Email and password are required.');
   }
 
+  if (!isPasswordLengthValid(password)) {
+    return jsonError(400, 'PASSWORD_LENGTH', 'The password must have between 8 and 72 characters.');
+  }
+
   const legal = getLegalConfig();
   if (legal && payload.legalVersion !== legal.version) {
     return jsonError(400, 'LEGAL_ACCEPTANCE_REQUIRED', 'Accept the legal texts to continue.');
   }
 
-  const client = createServerInsForgeClient();
+  if (!(await verifyCaptcha(payload.captchaToken))) {
+    return jsonError(400, 'CAPTCHA_FAILED', 'Could not verify that you are a person.');
+  }
+
+  const client = await createAuthInsForgeClient();
   const { data, error } = await client.auth.signUp({
     email,
     password,

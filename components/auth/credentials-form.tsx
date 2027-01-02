@@ -6,9 +6,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
 
+import { Captcha, CAPTCHA_SITE_KEY } from '@/components/auth/captcha';
 import { LegalCheckbox } from '@/components/legal/legal-checkbox';
 import { apiJson, ApiError } from '@/lib/api-client';
 import { useI18n } from '@/lib/i18n/client';
+import { pendingEmail } from '@/lib/pending-email';
 import { safeNextPath } from '@/lib/safe-next-path';
 import Image from 'next/image';
 
@@ -26,23 +28,22 @@ type Props = {
 export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, footerLabel, showName = false, legalVersion }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { t, withLocale, errorText } = useI18n();
+  const { locale, t, withLocale, errorText } = useI18n();
   const next = safeNextPath(searchParams.get('next'), '/dashboard');
   const callbackError = searchParams.get('error');
-  const initialEmail = searchParams.get('email') ?? '';
-  const [email, setEmail] = useState(initialEmail);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [hasAcceptedLegal, setHasAcceptedLegal] = useState(false);
   const [error, setError] = useState<string | null>(() =>
     callbackError ? errorText({ code: callbackError }, t('auth.form.authFailed')) : null,
   );
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
 
-  const verifyPath = withLocale(
-    `/verify-email?email=${encodeURIComponent(email.trim())}&next=${encodeURIComponent(next)}`,
-  );
+  const verifyPath = withLocale(`/verify-email?next=${encodeURIComponent(next)}`);
 
   async function handleGoogle() {
     setError(null);
@@ -65,10 +66,11 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
     try {
       const payload = await apiJson<{ requiresVerification?: boolean }>(endpoint, {
         method: 'POST',
-        body: { email, password, ...(showName ? { name } : {}), ...(legalVersion ? { legalVersion } : {}) },
+        body: { email, password, ...(showName ? { name } : {}), ...(legalVersion ? { legalVersion } : {}), ...(captchaToken ? { captchaToken } : {}) },
       });
 
       if (mode === 'sign-up' && payload.requiresVerification) {
+        pendingEmail.save(email.trim());
         router.replace(verifyPath);
         return;
       }
@@ -77,10 +79,13 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
       router.refresh();
     } catch (reason) {
       if (reason instanceof ApiError && reason.code === 'email_not_confirmed') {
+        pendingEmail.save(email.trim());
         router.push(verifyPath);
         return;
       }
       setError(errorText(reason, t('auth.form.authFailed')));
+      setCaptchaToken('');
+      setCaptchaAttempt((attempt) => attempt + 1);
     } finally {
       setIsSubmitting(false);
     }
@@ -140,6 +145,10 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
 
       {legalVersion ? <LegalCheckbox checked={hasAcceptedLegal} onChange={setHasAcceptedLegal} /> : null}
 
+      {mode === 'sign-up' && CAPTCHA_SITE_KEY ? (
+        <Captcha key={captchaAttempt} siteKey={CAPTCHA_SITE_KEY} locale={locale} onToken={setCaptchaToken} />
+      ) : null}
+
       {error ? (
         <p
           role='alert'
@@ -151,7 +160,7 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
 
       <button
         type='submit'
-        disabled={isSubmitting}
+        disabled={isSubmitting || (mode === 'sign-up' && Boolean(CAPTCHA_SITE_KEY) && !captchaToken)}
         className='inline-flex h-12 w-full items-center justify-center rounded-2xl bg-action px-5 text-sm font-semibold text-white transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-60'
       >
         {isSubmitting && (
@@ -159,6 +168,15 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
         )}
         {isSubmitting ? t('auth.form.processing') : submitLabel}
       </button>
+
+      {mode === 'sign-in' ? (
+        <div className='text-sm text-slate-600 dark:text-slate-400'>
+          <Link className='inline-flex min-h-11 items-center underline underline-offset-4' href={withLocale('/reset-password')}>
+            {t('auth.form.forgotPassword')}
+          </Link>
+          <p className='text-xs leading-5'>{t('auth.form.sessionLength')}</p>
+        </div>
+      ) : null}
 
       <div className='relative py-1 text-center'>
         <span className='absolute inset-x-0 top-1/2 h-px dark:bg-slate-700 -translate-y-1/2 bg-slate-200' />

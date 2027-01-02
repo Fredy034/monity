@@ -66,6 +66,22 @@ export const API_ERROR_TEXT: Record<string, LocalizedText> = {
     en: 'This account still pays recurring expenses. Pause them or move them to another account first.',
     es: 'Esta cuenta todavía paga gastos recurrentes. Páusalos o pásalos a otra cuenta primero.',
   },
+  PASSWORD_LENGTH: {
+    en: 'The password must have between 8 and 72 characters.',
+    es: 'La contraseña debe tener entre 8 y 72 caracteres.',
+  },
+  WRONG_CURRENT_PASSWORD: {
+    en: 'The current password is not correct.',
+    es: 'La contraseña actual no es correcta.',
+  },
+  same_password: {
+    en: 'The new password must be different from the current one.',
+    es: 'La contraseña nueva debe ser distinta de la actual.',
+  },
+  CAPTCHA_FAILED: {
+    en: 'We could not verify that you are a person. Try again.',
+    es: 'No pudimos comprobar que eres una persona. Inténtalo de nuevo.',
+  },
   LEGAL_ACCEPTANCE_REQUIRED: {
     en: 'Accept the terms and the privacy policy to continue. Reload the page if you do not see them.',
     es: 'Acepta los términos y la política de datos para continuar. Recarga la página si no los ves.',
