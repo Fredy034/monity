@@ -16,6 +16,7 @@ type ProfileSettingsFormProps = {
   initialDisplayName: string;
   initialEmail: string;
   avatarUrl?: string | null;
+  hasEmailDelivery: boolean;
 };
 
 function getInitials(name: string, fallbackEmail: string) {
@@ -27,7 +28,12 @@ function getInitials(name: string, fallbackEmail: string) {
   return `${words[0][0] ?? ''}${words[1][0] ?? ''}`.toUpperCase();
 }
 
-export function ProfileSettingsForm({ initialDisplayName, initialEmail, avatarUrl = null }: ProfileSettingsFormProps) {
+export function ProfileSettingsForm({
+  initialDisplayName,
+  initialEmail,
+  avatarUrl = null,
+  hasEmailDelivery,
+}: ProfileSettingsFormProps) {
   const router = useRouter();
   const { addToast } = useToast();
   const { t, errorText } = useI18n();
@@ -132,7 +138,7 @@ export function ProfileSettingsForm({ initialDisplayName, initialEmail, avatarUr
             </div>
           </form>
         </section>
-        <ChangePasswordForm />
+        <ChangePasswordForm hasEmailDelivery={hasEmailDelivery} />
         <PrivacyControls email={initialEmail} />
       </div>
 

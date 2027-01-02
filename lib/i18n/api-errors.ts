@@ -82,6 +82,10 @@ export const API_ERROR_TEXT: Record<string, LocalizedText> = {
     en: 'The new password must be different from the current one.',
     es: 'La contraseña nueva debe ser distinta de la actual.',
   },
+  EMAIL_DELIVERY_DISABLED: {
+    en: 'Monity does not send emails yet. Continue with Google.',
+    es: 'Monity todavía no envía correos. Continúa con Google.',
+  },
   CAPTCHA_FAILED: {
     en: 'We could not verify that you are a person. Try again.',
     es: 'No pudimos comprobar que eres una persona. Inténtalo de nuevo.',

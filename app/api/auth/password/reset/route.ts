@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { refuseWithoutEmailDelivery } from '@/lib/email-delivery';
 import { jsonError, readJsonBody } from '@/lib/insforge/api';
 import { createAuthInsForgeClient } from '@/lib/insforge/auth-client';
 import { persistSessionCookies } from '@/lib/insforge/cookies';
@@ -9,6 +10,9 @@ import { isPasswordLengthValid } from '@/lib/password';
 import { logSecurityEvent } from '@/lib/security-log';
 
 export async function POST(request: Request) {
+  const refusal = refuseWithoutEmailDelivery();
+  if (refusal) return refusal;
+
   const payload = await readJsonBody<Record<string, unknown>>(request).catch(() => null);
   const text = (key: string) => (typeof payload?.[key] === 'string' ? payload[key].trim() : '');
   const [email, otp, password] = [text('email').toLowerCase(), text('otp'), text('password')];

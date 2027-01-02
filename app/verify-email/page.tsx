@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 
 import { AuthShell } from '@/components/auth/auth-shell';
 import { VerificationForm } from '@/components/auth/verification-form';
+import { isEmailDeliveryEnabled } from '@/lib/email-delivery';
 import { withLocale } from '@/lib/i18n';
 import { getServerTranslator } from '@/lib/i18n/server';
 import { getResolvedSessionFromCookies } from '@/lib/insforge/session';
@@ -14,6 +15,8 @@ export default async function VerifyEmailPage() {
   if (session) {
     redirect(withLocale(locale, '/dashboard'));
   }
+
+  if (!isEmailDeliveryEnabled()) redirect(withLocale(locale, '/sign-in'));
 
   return (
     <AuthShell

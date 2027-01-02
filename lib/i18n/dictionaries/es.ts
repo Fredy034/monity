@@ -89,6 +89,7 @@ export const es = {
         'Configura tu espacio para gestionar cuentas, registrar transacciones y mantener tus presupuestos mensuales al día.',
       cardTitle: 'Crea tu cuenta',
       cardText: 'Empieza a organizar tu dinero en un solo lugar con categorías claras y un análisis accionable de gastos.',
+      googleOnlyText: 'Las cuentas nuevas se crean con Google. Al entrar por primera vez, podrás leer los textos legales antes de usar Monity.',
       submit: 'Crear cuenta',
       footer: '¿Ya tienes una cuenta?',
     },

@@ -151,6 +151,7 @@ async function main() {
     LEGAL_DATA_REGIONS: 'Estados Unidos',
     FX_RATE_API_URL: `http://127.0.0.1:${ratesPort}`,
     CRON_SECRET: cronSecret,
+    EMAIL_DELIVERY: 'true',
   };
   const next = fileURLToPath(new URL('../../node_modules/next/dist/bin/next', import.meta.url));
   execFileSync(process.execPath, [next, 'build'], { cwd: root, env: environment, stdio: 'inherit' });

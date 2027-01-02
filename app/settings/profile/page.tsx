@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { FinanceShell } from '@/components/finance/finance-shell';
 import { ProfileSettingsForm } from '@/components/finance/profile-settings-form';
+import { isEmailDeliveryEnabled } from '@/lib/email-delivery';
 import { withLocale } from '@/lib/i18n';
 import { getServerTranslator } from '@/lib/i18n/server';
 import { getResolvedSessionFromCookies } from '@/lib/insforge/session';
@@ -31,6 +32,7 @@ export default async function ProfileSettingsPage() {
         avatarUrl={session.user.profile?.avatar_url ?? null}
         initialDisplayName={session.user.displayName ?? ''}
         initialEmail={session.user.email}
+        hasEmailDelivery={isEmailDeliveryEnabled()}
       />
     </FinanceShell>
   );
