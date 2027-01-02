@@ -26,6 +26,7 @@ const links = [
   { href: '/dashboard', key: 'nav.dashboard' },
   { href: '/transactions', key: 'nav.transactions' },
   { href: '/accounts', key: 'nav.accounts' },
+  { href: '/investments', key: 'nav.investments' },
   { href: '/recurring-expenses', key: 'nav.recurring' },
   { href: '/categories', key: 'nav.categories' },
   { href: '/budgets', key: 'nav.budgets' },

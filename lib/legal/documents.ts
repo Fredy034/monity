@@ -37,15 +37,17 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
             heading: 'Qué datos se tratan',
             paragraphs: [
               'Datos de tu cuenta: correo, nombre y, si entras con Google, la foto de tu perfil. La contraseña la guarda el servicio de acceso de forma cifrada irreversible y Monity no puede leerla.',
-              'Datos financieros que tú escribes o importas: cuentas, saldos, movimientos, categorías, presupuestos, gastos recurrentes y recordatorios. Monity no se conecta a tu banco ni pide números de tarjeta.',
+              'Datos financieros que tú escribes o importas: cuentas, saldos, movimientos, categorías, presupuestos, gastos recurrentes, inversiones y recordatorios. Monity no se conecta a tu banco ni pide números de tarjeta.',
               'Datos técnicos: fecha del último acceso, textos que aceptaste, número de análisis con IA por hora y los registros que generan los proveedores de alojamiento, como la dirección IP.',
+              'Medición de visitas: página visitada, página desde la que llegas, fecha, ubicación aproximada, navegador, sistema y tipo de dispositivo. No incluye tu correo, tus finanzas ni lo que escribes.',
               'No escribas en las descripciones datos sensibles, como los de salud, ni datos de otras personas. No son necesarios para usar Monity.',
             ],
           },
           {
             heading: 'Para qué se usan',
             paragraphs: [
-              'Para crear tu cuenta, mostrarte tus finanzas, generar los gastos recurrentes que programas, proteger el servicio y responder tus solicitudes. No se venden, no se usan para publicidad y no hay herramientas de seguimiento.',
+              'Para crear tu cuenta, mostrarte tus finanzas, generar los gastos recurrentes que programas, proteger el servicio y responder tus solicitudes. No se venden, no se usan para publicidad.',
+              'Vercel Web Analytics cuenta las visitas a cada página para saber cómo se usa Monity. Muestra solo totales, no usa cookies, no te sigue en otros sitios y descarta a las 24 horas el código con el que distingue una visita.',
               'El tratamiento se basa en la autorización que das al crear la cuenta. Puedes retirarla cuando quieras eliminando tu cuenta.',
             ],
           },
@@ -59,7 +61,7 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
           {
             heading: 'Quién más interviene y dónde',
             paragraphs: [
-              `Supabase guarda la base de datos y gestiona el acceso. Vercel aloja la aplicación. Google interviene si eliges entrar con tu cuenta de Google. OpenRouter y el proveedor del modelo intervienen si pides un análisis con IA. El servicio de tipos de cambio solo recibe códigos de moneda.${captcha.es}`,
+              `Supabase guarda la base de datos y gestiona el acceso. Vercel aloja la aplicación y cuenta las visitas. Google interviene si eliges entrar con tu cuenta de Google. OpenRouter y el proveedor del modelo intervienen si pides un análisis con IA. El servicio de tipos de cambio solo recibe códigos de moneda.${captcha.es}`,
               `Estos proveedores tratan datos fuera de Colombia. Ubicaciones: ${dataRegions}.`,
             ],
           },
@@ -160,15 +162,17 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
             heading: 'What data is processed',
             paragraphs: [
               'Account data: email, name and, if you sign in with Google, your profile picture. The sign-in service stores your password as an irreversible hash, and Monity cannot read it.',
-              'Financial data that you write or import: accounts, balances, transactions, categories, budgets, recurring expenses and reminders. Monity does not connect to your bank or ask for card numbers.',
+              'Financial data that you write or import: accounts, balances, transactions, categories, budgets, recurring expenses, investments and reminders. Monity does not connect to your bank or ask for card numbers.',
               'Technical data: the date of your last sign-in, the texts you accepted, the number of AI analyses per hour, and the logs that hosting providers create, such as the IP address.',
+              'Visit measurement: the page visited, the page you come from, the date, the approximate location, the browser, the system and the type of device. It does not include your email, your finances or what you write.',
               'Do not write sensitive data, such as health data, or data about other people in the descriptions. Monity does not need it.',
             ],
           },
           {
             heading: 'What it is used for',
             paragraphs: [
-              'To create your account, show you your finances, create the recurring expenses you schedule, protect the service and answer your requests. It is not sold or used for advertising, and there are no tracking tools.',
+              'To create your account, show you your finances, create the recurring expenses you schedule, protect the service and answer your requests. It is not sold or used for advertising.',
+              'Vercel Web Analytics counts the visits to each page to know how Monity is used. It only shows totals, uses no cookies, does not follow you on other sites, and discards after 24 hours the code that tells one visit from another.',
               'The processing is based on the authorization you give when you create the account. You can withdraw it at any time by deleting your account.',
             ],
           },
@@ -182,7 +186,7 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
           {
             heading: 'Who else takes part, and where',
             paragraphs: [
-              `Supabase stores the database and manages sign-in. Vercel hosts the app. Google takes part if you choose to sign in with your Google account. OpenRouter and the model provider take part if you ask for an AI analysis. The exchange rate service only receives currency codes.${captcha.en}`,
+              `Supabase stores the database and manages sign-in. Vercel hosts the app and counts the visits. Google takes part if you choose to sign in with your Google account. OpenRouter and the model provider take part if you ask for an AI analysis. The exchange rate service only receives currency codes.${captcha.en}`,
               `These providers process data outside Colombia. Locations: ${dataRegions}.`,
             ],
           },

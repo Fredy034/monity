@@ -13,6 +13,7 @@ const TABLES = {
   categories: ['id'],
   transactions: ['id'],
   budgets: ['id'],
+  investments: ['id'],
   recurring_expenses: ['id'],
   recurring_expense_amounts: ['id'],
   recurring_expense_occurrences: ['id'],

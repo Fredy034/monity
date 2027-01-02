@@ -10,6 +10,7 @@ Monity is a secure personal finance tracker built with Next.js and Supabase.
 - **Transactions**: Add, edit, and filter income, expenses, account transfers and balance adjustments. Import and export with the fixed CSV template described below.
 - **Budgets**: Set monthly category limits in a selected account currency and track matching-currency utilization.
 - **Recurring Expenses**: Automate weekly, biweekly, monthly, quarterly, or yearly expenses.
+- **Investments**: Register CDTs (fixed-term deposits) paid from an account. Invested money is shown apart from the available balance, and only the gain counts as income. Interest can be paid at maturity or every month.
 - **Categories**: Organize your finances with system and custom categories, color coding, and easy editing.
 - **Dashboard & Insights**: Visualize balances, income, expenses, and trends with interactive charts and analytics.
 - **Currency-safe summaries**: View totals grouped by currency. Charts and insights use one selected currency; Monity does not convert dashboard totals.
@@ -125,6 +126,11 @@ app/
       route.ts
     dashboard/route.ts
     insights/route.ts
+    investments/
+      [id]/close/route.ts
+      [id]/payouts/route.ts
+      [id]/route.ts
+      route.ts
     reminders/
       route.ts
       settings/route.ts
@@ -149,6 +155,7 @@ app/
   error.tsx
   legal/{accept,privacy,terms}/page.tsx
   globals.css
+  investments/{loading,page}.tsx
   layout.tsx
   not-found.tsx
   page.tsx
@@ -181,6 +188,8 @@ components/
     first-steps.tsx
     financial-privacy-provider.tsx
     finance-reminders.tsx
+    investment-forms.tsx
+    investments-manager.tsx
     page-loading.tsx
     period-navigator.tsx
     smart-insights.tsx
@@ -206,6 +215,7 @@ components/
     button.tsx
     dialog.tsx
     field.tsx
+    radio-card.tsx
     toast-provider.tsx
 
 insforge/
@@ -222,6 +232,8 @@ insforge/
     010_security_fixes.sql
     011_privacy.sql
     012_text_limits.sql
+    013_investments.sql
+    014_investment_payouts.sql
 
 lib/
   api-client.ts
@@ -342,13 +354,15 @@ The app resolves its origin in order from `APP_URL`, `NEXT_PUBLIC_APP_URL`, then
 
 The legal texts in `lib/legal/documents.ts` are **drafts** that need professional review. They stay hidden until the seven `LEGAL_` variables have a value. `LEGAL_EFFECTIVE_DATE` uses the format `2027-01-31`, and `LEGAL_LOCATION` is the city and department of the person responsible. Apply migration 011 first. From then on, sign-up requires acceptance, and everyone else accepts on their next visit. Change `LEGAL_VERSION` to ask again.
 
+Vercel Web Analytics counts page visits without cookies or query parameters. `components/analytics.tsx` only loads on Vercel, and Web Analytics must be enabled in the Vercel project.
+
 Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_KEY server-only.
 
 ## Setup and Run
 
 1. Install Node.js 24 and pnpm.
 2. Configure `.env.local`.
-3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–012 in order for a fresh database, or only pending scripts for an existing project.
+3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–014 in order for a fresh database, or only pending scripts for an existing project.
 4. Install dependencies and start the app. Run the tests and lint in a separate terminal while the development server is running.
 
 <!-- commands:local -->
@@ -463,7 +477,7 @@ Creates and configures recurring-expense support:
 - recurring generation function and supporting constraints/indexes
 - RLS policies for recurring entities
 
-### Migrations 004–012
+### Migrations 004–014
 
 - 004 adds transaction pagination indexes.
 - 005 adds time zones, currency conversion and `exchange_rates`.
@@ -474,6 +488,8 @@ Creates and configures recurring-expense support:
 - 010 restricts who can generate recurring expenses, checks that referenced rows belong to the same user, copies the profile email from Supabase Auth and isolates failures in the daily job.
 - 011 adds `user_acceptances`, account deletion and the cleanup of old technical records.
 - 012 limits the length of names and descriptions. Existing rows are not changed.
+- 013 adds `investments`, `transactions.investment_id` and the functions that change a CDT and its movements together. Apply it before publishing this version: the dashboard, transactions and account deletion read these columns. The previous version keeps working after it is applied.
+- 014 adds `investments.payout`, `investments.nominal_rate`, `transactions.payout_number` and the functions that record or undo a monthly interest payment. Apply it right after 013, before publishing this version.
 
 ## API Reference
 
@@ -598,6 +614,7 @@ Validation highlights:
 - `pageSize` accepts up to 200 rows
 - account must belong to current user
 - category must be either system category or current user's category
+- a transaction with `investment_id` belongs to a CDT. `PATCH` and `DELETE` answer `409 TRANSACTION_FROM_INVESTMENT`
 
 ### Budgets
 
@@ -647,6 +664,60 @@ Recurring payload (create):
 }
 ```
 
+### Investments
+
+- `GET /api/investments`
+- `POST /api/investments`
+- `PATCH /api/investments/:id` corrects an active CDT. After a renewal only its rate, its term, its nominal rate and its payout change
+- `DELETE /api/investments/:id` deletes a CDT and its movements. Deleting a renewal makes the previous CDT active again
+- `POST /api/investments/:id/close` ends an active CDT
+- `DELETE /api/investments/:id/close` undoes a collection
+- `POST /api/investments/:id/payouts` records the next monthly interest payment as income
+- `DELETE /api/investments/:id/payouts` removes the last one
+
+Investment payload (create and update):
+
+```json
+{
+  "accountId": "uuid",
+  "principal": 200000,
+  "annualRate": 10,
+  "nominalRate": null,
+  "startDate": "2026-10-15",
+  "termMonths": 12,
+  "payout": "maturity",
+  "isDeducted": true
+}
+```
+
+- `annualRate` is the effective annual rate, from 0 to 100. `termMonths` goes from 1 to 120
+- `nominalRate` is optional. Send the one the bank shows to estimate the interest with it instead of `annualRate`
+- `payout` is `maturity` (default) or `monthly`. With recorded monthly payments it cannot go back to `maturity`, and the term cannot be shorter than what was paid
+- `isDeducted: true` takes the principal from the account. Use `false` when its balance no longer includes that money
+
+Close payload when the money returns to an account with the same currency:
+
+```json
+{
+  "outcome": "collected",
+  "finalAmount": 219200,
+  "closedOn": "2027-10-15",
+  "accountId": "uuid"
+}
+```
+
+With `"outcome": "renewed"`, send `annualRate`, `termMonths` and optionally `payout` and `nominalRate` instead of `accountId`. The full amount opens another CDT and no balance changes.
+
+Monthly interest payload, only for an active CDT with `"payout": "monthly"`:
+
+```json
+{
+  "accountId": "uuid",
+  "amount": 1595,
+  "paidOn": "2026-11-15"
+}
+```
+
 ### Reminders and scheduling
 
 - `GET /api/reminders`, `GET /api/reminders/settings`, `PUT /api/reminders/settings` and `POST /api/reminders/:id/dismiss`
@@ -660,6 +731,7 @@ Returns aggregated finance data:
 
 - totals (`total_balance`, `month_income`, `month_expense`, `month_net`)
 - account balances (`initial_balance`, computed `current_balance`)
+- `currency_summaries`, with the totals and `invested_amount` of each currency. The latter is 0 when an account is selected
 - recent transactions (latest 10)
 - spending by category (current month)
 - budgets with utilization and exceeded flag
@@ -689,6 +761,7 @@ Protected finance pages:
 - `/dashboard`
 - `/accounts`
 - `/transactions`
+- `/investments`
 - `/recurring-expenses`
 - `/categories`
 - `/budgets`

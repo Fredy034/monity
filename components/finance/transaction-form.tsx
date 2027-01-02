@@ -32,6 +32,8 @@ export type EditableTransaction = {
   amount: number;
   description: string | null;
   transaction_date: string;
+  /** Set on the movements of a CDT, which change only in Investments. */
+  investment_id?: string | null;
 };
 
 type TransactionFormProps = {

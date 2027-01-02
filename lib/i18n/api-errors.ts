@@ -59,8 +59,8 @@ export const API_ERROR_TEXT: Record<string, LocalizedText> = {
   TRANSACTION_NOT_FOUND: { en: 'This transaction no longer exists.', es: 'Esta transacción ya no existe.' },
 
   ACCOUNT_DELETE_BLOCKED: {
-    en: 'This account has transactions or recurring expenses. Archive it to keep your history.',
-    es: 'Esta cuenta tiene transacciones o gastos recurrentes. Archívala para conservar tu historial.',
+    en: 'This account has transactions, recurring expenses or investments. Archive it to keep your history.',
+    es: 'Esta cuenta tiene transacciones, gastos recurrentes o inversiones. Archívala para conservar tu historial.',
   },
   ACCOUNT_HAS_ACTIVE_RECURRING: {
     en: 'This account still pays recurring expenses. Pause them or move them to another account first.',
@@ -117,6 +117,32 @@ export const API_ERROR_TEXT: Record<string, LocalizedText> = {
   RECURRING_DELETE_BLOCKED: {
     en: 'This recurring expense already created transactions. Pause it to keep your history.',
     es: 'Este gasto recurrente ya generó transacciones. Páusalo para conservar tu historial.',
+  },
+
+  INVESTMENT_NOT_FOUND: { en: 'This CDT no longer exists.', es: 'Este CDT ya no existe.' },
+  INVESTMENT_STATUS_CHANGED: {
+    en: 'This CDT changed in the meantime. Reload the page and try again.',
+    es: 'Este CDT cambió mientras tanto. Recarga la página e inténtalo de nuevo.',
+  },
+  INVESTMENT_RENEWED: {
+    en: 'This CDT was renewed. Delete the new one first.',
+    es: 'Este CDT se renovó. Elimina primero el nuevo.',
+  },
+  INVALID_CLOSING_DATE: {
+    en: 'The date cannot be before the CDT was opened.',
+    es: 'La fecha no puede ser anterior a la apertura del CDT.',
+  },
+  INVESTMENT_HAS_PAYOUTS: {
+    en: 'The monthly payments you recorded do not allow this change. Undo them first.',
+    es: 'Los pagos mensuales que registraste no permiten este cambio. Deshazlos primero.',
+  },
+  INVESTMENT_NO_PAYOUT_DUE: {
+    en: 'This CDT has no monthly payment left to record.',
+    es: 'Este CDT no tiene más pagos mensuales por registrar.',
+  },
+  TRANSACTION_FROM_INVESTMENT: {
+    en: 'This transaction belongs to a CDT. Change it in Investments.',
+    es: 'Este movimiento es de un CDT. Cámbialo en Inversiones.',
   },
 
   INVALID_ACCOUNT,
@@ -282,6 +308,12 @@ export const VALIDATION_ERROR_TEXT: Record<string, LocalizedText> = {
   },
   'Invalid transaction type.': { en: 'Choose a transaction type.', es: 'Elige un tipo de transacción.' },
   'Invalid transaction date.': { en: 'Choose a valid date.', es: 'Elige una fecha válida.' },
+  'The amount is too large.': { en: 'The amount is too large.', es: 'El monto es demasiado grande.' },
+  'The rate must be between 0 and 100.': {
+    en: 'Enter a rate between 0 and 100.',
+    es: 'Escribe una tasa entre 0 y 100.',
+  },
+  'Invalid term.': { en: 'Choose a term.', es: 'Elige un plazo.' },
   'Invalid start date.': { en: 'Choose a valid start date.', es: 'Elige una fecha de inicio válida.' },
   'Invalid amount effective date.': {
     en: 'Choose a valid date for the new amount.',

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { applyRecurringForUser } from '@/lib/finance/recurring';
 import { accumulateMonthlyBalance, buildCategoryTrend, buildDashboardComparisons } from '@/lib/finance/dashboard-analytics';
+import { investedByCurrency } from '@/lib/finance/investments';
 import { loadMonthlyMovements, movementByAccount } from '@/lib/finance/movements';
 import { signedAmount, type TransactionType } from '@/lib/finance/validation';
 import { parseUuid } from '@/lib/finance/validation';
@@ -75,7 +76,7 @@ export async function GET(request: Request) {
 
   let recentQuery = client.database
     .from('transactions')
-    .select('id, account_id, category_id, transfer_account_id, transfer_amount, transfer_source_currency, transfer_destination_currency, type, amount, description, transaction_date, created_at')
+    .select('id, account_id, category_id, transfer_account_id, transfer_amount, transfer_source_currency, transfer_destination_currency, type, amount, description, transaction_date, investment_id, created_at')
     .eq('user_id', session.user.id)
     .gte('transaction_date', dateOnly(selectedMonthStart))
     .lte('transaction_date', dateOnly(selectedMonthEnd))
@@ -84,7 +85,7 @@ export async function GET(request: Request) {
     .limit(10);
   if (selectedAccountId) recentQuery = recentQuery.or(`account_id.eq.${selectedAccountId},transfer_account_id.eq.${selectedAccountId}`);
 
-  const [accountsRes, categoriesRes, movementsRes, recentRes, budgetsRes] = await Promise.all([
+  const [accountsRes, categoriesRes, movementsRes, recentRes, budgetsRes, investmentsRes] = await Promise.all([
     client.database
       .from('accounts')
       .select('id, name, type, initial_balance, currency, is_active')
@@ -101,10 +102,16 @@ export async function GET(request: Request) {
       .select('id, category_id, period_month, limit_amount, currency')
       .eq('user_id', session.user.id)
       .eq('period_month', dateOnly(selectedMonthStart)),
+    client.database
+      .from('investments')
+      .select('account_id, principal, annual_rate, nominal_rate, term_months, payout, status')
+      .eq('user_id', session.user.id)
+      .eq('status', 'active'),
   ]);
 
   const firstError =
-    accountsRes.error ?? categoriesRes.error ?? movementsRes.error ?? recentRes.error ?? budgetsRes.error;
+    accountsRes.error ?? categoriesRes.error ?? movementsRes.error ?? recentRes.error ?? budgetsRes.error ??
+    investmentsRes.error;
 
   if (firstError) {
     return jsonError(500, 'DASHBOARD_READ_FAILED', firstError.message);
@@ -288,9 +295,20 @@ export async function GET(request: Request) {
     else summary.month_expense += Number(tx.amount);
     currencySummaryMap.set(currency, summary);
   }
+  const invested = investedByCurrency(
+    (investmentsRes.data ?? []).map((item) => ({
+      ...item,
+      principal: Number(item.principal),
+      annual_rate: Number(item.annual_rate),
+      nominal_rate: item.nominal_rate === null ? null : Number(item.nominal_rate),
+      currency: accountCurrencyById.get(item.account_id) ?? 'USD',
+    })),
+  );
   const currencySummaries = Array.from(currencySummaryMap.entries()).map(([currency, summary]) => ({
     currency,
     total_balance: Number(summary.total_balance.toFixed(2)),
+    // Investments do not belong to one account, so they are left out when one is selected.
+    invested_amount: selectedAccountId ? 0 : (invested.get(currency)?.invested ?? 0),
     month_income: Number(summary.month_income.toFixed(2)),
     month_expense: Number(summary.month_expense.toFixed(2)),
     month_net: Number((summary.month_income - summary.month_expense).toFixed(2)),

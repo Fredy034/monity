@@ -64,30 +64,33 @@ export async function validateAccountDelete(
     return fail(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
   }
 
-  const [transactionDeps, transferDeps, recurringDeps] = await Promise.all([
+  const [transactionDeps, transferDeps, recurringDeps, investmentDeps] = await Promise.all([
     countRows(client, 'transactions', userId, 'account_id', id),
     countRows(client, 'transactions', userId, 'transfer_account_id', id),
     countRows(client, 'recurring_expenses', userId, 'account_id', id),
+    countRows(client, 'investments', userId, 'account_id', id),
   ]);
 
-  if (transactionDeps.error || transferDeps.error || recurringDeps.error) {
+  if (transactionDeps.error || transferDeps.error || recurringDeps.error || investmentDeps.error) {
     return fail(
       500,
       'ACCOUNT_DEPENDENCY_CHECK_FAILED',
-      transactionDeps.error ?? transferDeps.error ?? recurringDeps.error ?? 'Could not validate account dependencies.',
+      transactionDeps.error ?? transferDeps.error ?? recurringDeps.error ?? investmentDeps.error ??
+        'Could not validate account dependencies.',
     );
   }
 
   const txCount = transactionDeps.count ?? 0;
   const transferCount = transferDeps.count ?? 0;
   const recurringCount = recurringDeps.count ?? 0;
+  const investmentCount = investmentDeps.count ?? 0;
 
-  if (txCount > 0 || transferCount > 0 || recurringCount > 0) {
+  if (txCount > 0 || transferCount > 0 || recurringCount > 0 || investmentCount > 0) {
     return fail(
       409,
       'ACCOUNT_DELETE_BLOCKED',
-      'This account cannot be deleted because it is still referenced by transactions or recurring expenses.',
-      'Move or delete dependent transactions/recurring expenses first.',
+      'This account cannot be deleted because it is still referenced by transactions, recurring expenses or investments.',
+      'Move or delete dependent transactions, recurring expenses or investments first.',
     );
   }
 
@@ -184,7 +187,7 @@ export async function validateTransactionDelete(
 ): Promise<DeleteValidationResult<{ id: string }>> {
   const transactionResult = await client.database
     .from('transactions')
-    .select('id')
+    .select('id, investment_id')
     .eq('id', id)
     .eq('user_id', userId)
     .maybeSingle();
@@ -195,6 +198,10 @@ export async function validateTransactionDelete(
 
   if (!transactionResult.data) {
     return fail(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found.');
+  }
+
+  if (transactionResult.data.investment_id) {
+    return fail(409, 'TRANSACTION_FROM_INVESTMENT', 'This transaction belongs to an investment.');
   }
 
   return { ok: true, record: transactionResult.data };

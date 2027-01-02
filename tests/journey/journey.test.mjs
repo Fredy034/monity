@@ -140,6 +140,118 @@ test('from sign-up to a correct balance', async (t) => {
     assert.equal((await ana.api(`/recurring-expenses/${recurring.data.id}`, 'DELETE')).status, 200);
   });
 
+  await t.test('a CDT takes money out of an account and only its gain is income', async () => {
+    const eva = await signUp('inversora@example.com');
+    const bank = (await eva.api('/accounts', 'POST', { name: 'Banco', type: 'bank', currency: 'COP', initialBalance: 1500000 })).data;
+    const wallet = (await eva.api('/accounts', 'POST', { name: 'Bolsillo', type: 'cash', currency: 'COP', initialBalance: 0 })).data;
+    const dollars = (await eva.api('/accounts', 'POST', { name: 'Ahorro', type: 'bank', currency: 'USD', initialBalance: 0 })).data;
+    const balances = async () => {
+      const rows = (await eva.api('/accounts')).data;
+      return [bank, wallet].map((item) => rows.find((row) => row.id === item.id).current_balance);
+    };
+    const totals = async () => {
+      const { currency_summaries: all } = (await eva.api(`${dashboardPath}&currency=COP`)).data;
+      const { total_balance, invested_amount, month_income, month_expense } = all.find((item) => item.currency === 'COP');
+      return [total_balance, invested_amount, month_income, month_expense];
+    };
+    const list = async () => (await eva.api('/investments')).data;
+    const cdt = { accountId: bank.id, principal: 200000, annualRate: 10, startDate: today, termMonths: 12, isDeducted: true };
+
+    const created = await eva.api('/investments', 'POST', cdt);
+    assert.equal(created.status, 201, JSON.stringify(created));
+    const path = `/investments/${created.data.id}`;
+    assert.deepEqual(await totals(), [1300000, 200000, 0, 0]);
+
+    // Corrections replace the opening movement.
+    assert.equal((await eva.api(path, 'PATCH', { ...cdt, principal: 300000, isDeducted: false })).status, 200);
+    assert.deepEqual(await totals(), [1500000, 300000, 0, 0]);
+    assert.equal((await eva.api(`/accounts/${bank.id}`, 'DELETE')).error, 'ACCOUNT_DELETE_BLOCKED');
+    assert.equal((await eva.api(path, 'PATCH', cdt)).status, 200);
+    assert.deepEqual(await totals(), [1300000, 200000, 0, 0]);
+
+    // Its movements change only with it.
+    const [movement] = (await eva.api('/transactions')).data;
+    assert.equal(movement.investment_id, created.data.id);
+    assert.equal((await eva.api(`/transactions/${movement.id}`, 'DELETE')).error, 'TRANSACTION_FROM_INVESTMENT');
+    const edit = { type: 'adjustment', amount: -1, accountId: bank.id, transactionDate: today, description: 'x' };
+    assert.equal((await eva.api(`/transactions/${movement.id}`, 'PATCH', edit)).error, 'TRANSACTION_FROM_INVESTMENT');
+
+    // Nobody else can see it, end it or attach movements to it.
+    assert.deepEqual((await ana.api('/investments')).data, []);
+    assert.deepEqual((await ana.supabase('/investments')).data, []);
+    assert.equal((await ana.api(path, 'DELETE')).error, 'INVESTMENT_NOT_FOUND');
+    assert.equal((await ana.api('/investments', 'POST', cdt)).error, 'INVALID_ACCOUNT');
+    const forged = { user_id: ana.userId, account_id: account.id, type: 'adjustment', amount: 1, transaction_date: today, description: 'x', investment_id: created.data.id };
+    assert.equal((await ana.supabase('/transactions', 'POST', forged)).status, 403);
+    const anonymous = await fetch(`${JOURNEY_SUPABASE_URL}/rest/v1/investments`);
+    assert.equal(anonymous.status, 401);
+
+    const collect = { outcome: 'collected', finalAmount: 219200, closedOn: today, accountId: wallet.id };
+    assert.equal((await eva.api(`${path}/close`, 'POST', { ...collect, closedOn: '2020-01-01' })).error, 'INVALID_CLOSING_DATE');
+    assert.equal((await eva.api(`${path}/close`, 'POST', { ...collect, accountId: dollars.id })).error, 'INVALID_ACCOUNT');
+    assert.equal((await eva.api(`${path}/close`, 'POST', collect)).status, 200);
+    assert.deepEqual(await balances(), [1300000, 219200]);
+    assert.deepEqual(await totals(), [1519200, 0, 19200, 0]);
+    assert.equal((await eva.api(`${path}/close`, 'POST', collect)).error, 'INVESTMENT_STATUS_CHANGED');
+    assert.equal((await eva.api(`${path}/close`, 'DELETE')).status, 200);
+    assert.deepEqual(await totals(), [1300000, 200000, 0, 0]);
+
+    // A renewal moves no money. The whole gain is income when the last CDT is collected.
+    const renew = { outcome: 'renewed', finalAmount: 220000, closedOn: today, annualRate: 9, termMonths: 6 };
+    assert.equal((await eva.api(`${path}/close`, 'POST', renew)).status, 200);
+    assert.deepEqual(await totals(), [1300000, 220000, 0, 0]);
+    assert.equal((await eva.api(path, 'DELETE')).error, 'INVESTMENT_RENEWED');
+    const second = (await list()).find((item) => item.status === 'active');
+    assert.equal((await eva.api(`/investments/${second.id}`, 'PATCH', { ...cdt, principal: 1, annualRate: 8 })).status, 200);
+    const edited = (await list()).find((item) => item.id === second.id);
+    assert.deepEqual([edited.principal, edited.contributed, edited.annual_rate], [220000, 200000, 8]);
+    assert.equal((await eva.api(`/investments/${second.id}/close`, 'POST', { ...collect, finalAmount: 230000 })).status, 200);
+    assert.deepEqual(await totals(), [1530000, 0, 30000, 0]);
+
+    // Deleting the renewal brings the first one back, and deleting that one leaves no trace.
+    assert.equal((await eva.api(`/investments/${second.id}`, 'DELETE')).status, 200);
+    assert.deepEqual(await totals(), [1300000, 200000, 0, 0]);
+    // A loss returns less money and is not income.
+    assert.equal((await eva.api(`${path}/close`, 'POST', { ...collect, finalAmount: 190000 })).status, 200);
+    assert.deepEqual(await totals(), [1490000, 0, 0, 0]);
+    assert.equal((await eva.api(path, 'DELETE')).status, 200);
+    assert.deepEqual(await totals(), [1500000, 0, 0, 0]);
+
+    // Monthly interest is income while the principal stays invested.
+    const monthly = { ...cdt, payout: 'monthly', nominalRate: 9.5, termMonths: 2 };
+    const paying = `/investments/${(await eva.api('/investments', 'POST', monthly)).data.id}`;
+    const interest = { accountId: wallet.id, amount: 1500, paidOn: today };
+    assert.equal((await eva.api(`${paying}/payouts`, 'POST', { ...interest, accountId: dollars.id })).error, 'INVALID_ACCOUNT');
+    assert.equal((await ana.api(`${paying}/payouts`, 'POST', interest)).error, 'INVESTMENT_NOT_FOUND');
+    assert.equal((await eva.api(`${paying}/payouts`, 'POST', interest)).status, 200);
+    assert.deepEqual(await totals(), [1301500, 200000, 1500, 0]);
+    // A correction keeps what was paid, and cannot contradict it.
+    assert.equal((await eva.api(paying, 'PATCH', { ...monthly, principal: 250000 })).status, 200);
+    assert.deepEqual(await totals(), [1251500, 250000, 1500, 0]);
+    assert.equal((await eva.api(paying, 'PATCH', cdt)).error, 'INVESTMENT_HAS_PAYOUTS');
+    assert.equal((await eva.api(paying, 'PATCH', monthly)).status, 200);
+    assert.equal((await eva.api(`${paying}/payouts`, 'POST', interest)).status, 200);
+    assert.equal((await eva.api(`${paying}/payouts`, 'POST', interest)).error, 'INVESTMENT_NO_PAYOUT_DUE');
+    assert.equal((await eva.api(paying, 'PATCH', { ...monthly, termMonths: 1 })).error, 'INVESTMENT_HAS_PAYOUTS');
+    assert.equal((await eva.api(`${paying}/payouts`, 'DELETE')).status, 200);
+    const paid = (await list()).find((item) => item.status === 'active');
+    assert.deepEqual([paid.payout, paid.nominal_rate, paid.payouts_count, paid.payouts_total], ['monthly', 9.5, 1, 1500]);
+    // The principal returns with the last interest, and undoing that keeps the first payment.
+    assert.equal((await eva.api(`${paying}/close`, 'POST', { ...collect, finalAmount: 201500 })).status, 200);
+    assert.deepEqual(await totals(), [1503000, 0, 3000, 0]);
+    assert.equal((await eva.api(`${paying}/close`, 'DELETE')).status, 200);
+    assert.deepEqual(await totals(), [1301500, 200000, 1500, 0]);
+    assert.equal((await eva.api(paying, 'DELETE')).status, 200);
+    assert.deepEqual(await totals(), [1500000, 0, 0, 0]);
+
+    // The account of the person can still be deleted, with a renewed CDT in it.
+    const last = await eva.api('/investments', 'POST', cdt);
+    assert.equal((await eva.api(`/investments/${last.data.id}/close`, 'POST', renew)).status, 200);
+    assert.equal((await eva.api('/user/export')).data.investments.length, 2);
+    assert.equal((await eva.api('/user/me', 'DELETE', { email: 'inversora@example.com' })).status, 200);
+    assert.equal(sql(`SELECT count(*) FROM public.investments WHERE user_id = '${eva.userId}'`), '0');
+  });
+
   await t.test('a profile cannot take the email of someone else', async () => {
     await luz.supabase(`/user_profiles?user_id=eq.${luz.userId}`, 'PATCH', { email: 'eva@example.com' });
     assert.equal(sql(`SELECT email FROM public.user_profiles WHERE user_id = '${luz.userId}'`), 'luz@example.com');
