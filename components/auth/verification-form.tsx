@@ -8,6 +8,7 @@ import { apiRequest } from '@/lib/api-client';
 import { useI18n } from '@/lib/i18n/client';
 import { pendingEmail } from '@/lib/pending-email';
 import { safeNextPath } from '@/lib/safe-next-path';
+import { useDeviceState } from '@/lib/use-device-state';
 
 const RESEND_WAIT_SECONDS = 60;
 
@@ -20,18 +21,14 @@ export function VerificationForm({ endpoint }: Props) {
   const searchParams = useSearchParams();
   const { t, withLocale, errorText } = useI18n();
   const next = safeNextPath(searchParams.get('next'), '/dashboard');
-  const [email, setEmail] = useState('');
+  // The server cannot read the storage of the browser.
+  const [email, setEmail] = useDeviceState('', pendingEmail.read);
   const [otp, setOtp] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [resendWait, setResendWait] = useState(0);
-
-  // After hydration: the server cannot read the storage of the browser.
-  useEffect(() => {
-    setEmail(pendingEmail.read());
-  }, []);
 
   useEffect(() => {
     if (resendWait <= 0) return;
