@@ -236,7 +236,8 @@ export function CategoriesManager() {
                 className={financeUi.input}
                 value={editingName}
                 data-autofocus
-                maxLength={MAX_NAME_LENGTH} onChange={(event) => setEditingName(event.target.value)}
+                maxLength={MAX_NAME_LENGTH}
+                onChange={(event) => setEditingName(event.target.value)}
                 required
               />
             </Field>
