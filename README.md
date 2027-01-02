@@ -231,6 +231,8 @@ lib/
   request-guard.ts
   security-log.ts
   safe-next-path.ts
+  use-device-state.ts
+  use-load-effect.ts
   use-pending-action.ts
   finance/
     ai-insights.ts

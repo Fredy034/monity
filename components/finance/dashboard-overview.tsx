@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -29,6 +30,8 @@ import { parseFinancePeriodParams, type FinancePeriod } from '@/lib/finance/peri
 import { useDashboardExport } from '@/lib/finance/use-dashboard-export';
 import { localizeCategories } from '@/lib/i18n/category-names';
 import { useI18n } from '@/lib/i18n/client';
+import { useDeviceState } from '@/lib/use-device-state';
+import { useLoadEffect } from '@/lib/use-load-effect';
 
 type DashboardPayload = {
   selected_currency: string;
@@ -87,6 +90,8 @@ type Category = {
 
 const QUICK_ADD_STORAGE_KEY = 'monity.dashboard.quickAddOpen';
 
+const readQuickAdd = () => window.localStorage.getItem(QUICK_ADD_STORAGE_KEY) === '1';
+
 export function DashboardOverview() {
   const { t, locale, errorText } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
@@ -103,8 +108,13 @@ export function DashboardOverview() {
   const [aiInsightError, setAiInsightError] = useState<string | null>(null);
   const [canRenderCharts, setCanRenderCharts] = useState(false);
 
-  const [selectedPeriod, setSelectedPeriod] = useState<FinancePeriod>(() => localFinancePeriod());
-  const [hasLoadedPeriodFromUrl, setHasLoadedPeriodFromUrl] = useState(false);
+  const searchParams = useSearchParams();
+  const [serverPeriod] = useState<FinancePeriod>(() => localFinancePeriod());
+  const readPeriod = useCallback(
+    () => parseFinancePeriodParams(new URLSearchParams(searchParams), localFinancePeriod()),
+    [searchParams],
+  );
+  const [selectedPeriod, setSelectedPeriod, hasLoadedPeriodFromUrl] = useDeviceState(serverPeriod, readPeriod);
   const dashboardRequestIdRef = useRef(0);
   const selectedYear = selectedPeriod.year;
   const selectedMonth = selectedPeriod.month;
@@ -112,8 +122,7 @@ export function DashboardOverview() {
   const [selectedCurrency, setSelectedCurrency] = useState('');
 
   const [areChartsOpen, setAreChartsOpen] = useState(false);
-  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
-  const [hasLoadedQuickAddPreference, setHasLoadedQuickAddPreference] = useState(false);
+  const [isQuickAddOpen, setIsQuickAddOpen, hasLoadedQuickAddPreference] = useDeviceState(false, readQuickAdd);
 
   // The dashboard route sends stored names. The category list has them in the active language.
   const data = useMemo(() => {
@@ -196,15 +205,6 @@ export function DashboardOverview() {
   }, [data, defaultCurrency, locale, shouldMask, t]);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(QUICK_ADD_STORAGE_KEY);
-    if (stored === '1') {
-      setIsQuickAddOpen(true);
-    }
-
-    setHasLoadedQuickAddPreference(true);
-  }, []);
-
-  useEffect(() => {
     if (!hasLoadedQuickAddPreference) return;
     window.localStorage.setItem(QUICK_ADD_STORAGE_KEY, isQuickAddOpen ? '1' : '0');
   }, [hasLoadedQuickAddPreference, isQuickAddOpen]);
@@ -232,11 +232,6 @@ export function DashboardOverview() {
   }, [errorText, selectedAccountScope, selectedCurrency, selectedMonth, selectedYear, t]);
 
   useEffect(() => {
-    setSelectedPeriod(parseFinancePeriodParams(new URLSearchParams(window.location.search), localFinancePeriod()));
-    setHasLoadedPeriodFromUrl(true);
-  }, []);
-
-  useEffect(() => {
     if (!hasLoadedPeriodFromUrl) return;
     const params = new URLSearchParams(window.location.search);
     params.set('year', String(selectedYear));
@@ -257,19 +252,17 @@ export function DashboardOverview() {
     }
   }, [addToast, errorText, t]);
 
-  useEffect(() => {
-    void fetchCategories();
-  }, [fetchCategories]);
+  useLoadEffect(fetchCategories);
+  useLoadEffect(fetchDashboard, hasLoadedPeriodFromUrl);
 
-  useEffect(() => {
-    if (!hasLoadedPeriodFromUrl) return;
-    void fetchDashboard();
-  }, [fetchDashboard, hasLoadedPeriodFromUrl]);
-
-  useEffect(() => {
+  // The analysis belongs to one month and account.
+  const currentInsightScope = `${selectedYear}-${selectedMonth}-${selectedAccountScope}`;
+  const [insightScope, setInsightScope] = useState(currentInsightScope);
+  if (insightScope !== currentInsightScope) {
+    setInsightScope(currentInsightScope);
     setAiInsightResult(null);
     setAiInsightError(null);
-  }, [selectedAccountScope, selectedMonth, selectedYear]);
+  }
 
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
@@ -14,6 +14,7 @@ import { apiJson, apiRequest } from '@/lib/api-client';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import { MAX_NAME_LENGTH } from '@/lib/finance/validation';
 import { useI18n } from '@/lib/i18n/client';
+import { useLoadEffect } from '@/lib/use-load-effect';
 import { usePendingAction } from '@/lib/use-pending-action';
 
 type Account = {
@@ -73,9 +74,7 @@ export function AccountsManager() {
     }
   }, [reportError, t]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoadEffect(load);
 
   async function onCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

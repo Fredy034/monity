@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 
 import { ChangePasswordForm } from '@/components/finance/change-password-form';
 import { PrivacyControls } from '@/components/finance/privacy-controls';
@@ -40,9 +40,13 @@ export function ProfileSettingsForm({
   const [isPending, startTransition] = useTransition();
   const [displayName, setDisplayName] = useState(initialDisplayName);
 
-  useEffect(() => {
+  const [savedDisplayName, setSavedDisplayName] = useState(initialDisplayName);
+
+  // A refresh can bring another saved name.
+  if (savedDisplayName !== initialDisplayName) {
+    setSavedDisplayName(initialDisplayName);
     setDisplayName(initialDisplayName);
-  }, [initialDisplayName]);
+  }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
@@ -17,6 +17,8 @@ import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import type { FinancePeriod } from '@/lib/finance/period';
 import { localizeCategories } from '@/lib/i18n/category-names';
 import { useI18n } from '@/lib/i18n/client';
+import { useDeviceState } from '@/lib/use-device-state';
+import { useLoadEffect } from '@/lib/use-load-effect';
 import { usePendingAction } from '@/lib/use-pending-action';
 
 type Budget = {
@@ -44,8 +46,8 @@ export function BudgetsManager() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  // Set after mounting: the server does not know the month of the person's device.
-  const [period, setPeriod] = useState<FinancePeriod | null>(null);
+  // The server does not know the month of the person's device.
+  const [period, setPeriod] = useDeviceState<FinancePeriod | null>(null, localFinancePeriod);
   const periodMonth = period ? `${period.year}-${String(period.month).padStart(2, '0')}-01` : null;
   const [categoryId, setCategoryId] = useState('');
   const [limitAmount, setLimitAmount] = useState('0');
@@ -99,13 +101,7 @@ export function BudgetsManager() {
     }
   }, [periodMonth, reportError, t]);
 
-  useEffect(() => {
-    setPeriod(localFinancePeriod());
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoadEffect(load);
 
   async function onSave(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

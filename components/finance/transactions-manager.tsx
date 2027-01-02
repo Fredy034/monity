@@ -26,6 +26,8 @@ import { canLoadMoreTransactions } from '@/lib/finance/transaction-pagination';
 import { resolveTransactionDateWindow } from '@/lib/finance/transaction-period';
 import { localizeCategories } from '@/lib/i18n/category-names';
 import { useI18n } from '@/lib/i18n/client';
+import { useDeviceState } from '@/lib/use-device-state';
+import { useLoadEffect } from '@/lib/use-load-effect';
 import { usePendingAction } from '@/lib/use-pending-action';
 
 type TransactionsPagePayload = {
@@ -55,6 +57,9 @@ function appendWithoutDuplicates(existing: EditableTransaction[], incoming: Edit
   return merged;
 }
 
+const readAddPanel = () => window.localStorage.getItem(ADD_PANEL_STORAGE_KEY) === '1';
+const readFiltersPanel = () => window.localStorage.getItem(FILTERS_PANEL_STORAGE_KEY) === '1';
+
 export function TransactionsManager() {
   const { t, locale, errorText, withLocale } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
@@ -72,10 +77,9 @@ export function TransactionsManager() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const { isPending: isDeleting, run: runDelete } = usePendingAction();
   const [deleteTarget, setDeleteTarget] = useState<EditableTransaction | null>(null);
-  const [isAddPanelOpen, setIsAddPanelOpen] = useState(false);
-  const [isFiltersPanelOpen, setIsFiltersPanelOpen] = useState(false);
+  const [isAddPanelOpen, setIsAddPanelOpen, hasLoadedPanelPreferences] = useDeviceState(false, readAddPanel);
+  const [isFiltersPanelOpen, setIsFiltersPanelOpen] = useDeviceState(false, readFiltersPanel);
   const [isCsvPanelOpen, setIsCsvPanelOpen] = useState(false);
-  const [hasLoadedPanelPreferences, setHasLoadedPanelPreferences] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'income' | 'expense' | 'transfer' | 'adjustment'>('all');
@@ -183,13 +187,10 @@ export function TransactionsManager() {
     [filterParams, reportError, t],
   );
 
-  useEffect(() => {
-    void loadLookups();
-  }, [loadLookups]);
+  const loadFirstPage = useCallback(() => fetchTransactions({ reset: true }), [fetchTransactions]);
 
-  useEffect(() => {
-    void fetchTransactions({ reset: true });
-  }, [fetchTransactions]);
+  useLoadEffect(loadLookups);
+  useLoadEffect(loadFirstPage);
 
   const loadMoreTransactions = useCallback(() => {
     if (
@@ -221,16 +222,6 @@ export function TransactionsManager() {
     observer.observe(node);
     return () => observer.disconnect();
   }, [loadMoreTransactions]);
-
-  useEffect(() => {
-    const addPanelStored = window.localStorage.getItem(ADD_PANEL_STORAGE_KEY);
-    const filtersPanelStored = window.localStorage.getItem(FILTERS_PANEL_STORAGE_KEY);
-
-    if (addPanelStored === '1') setIsAddPanelOpen(true);
-    if (filtersPanelStored === '1') setIsFiltersPanelOpen(true);
-
-    setHasLoadedPanelPreferences(true);
-  }, []);
 
   useEffect(() => {
     if (!hasLoadedPanelPreferences) return;

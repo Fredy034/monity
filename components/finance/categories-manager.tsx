@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
 import { StyledSelect } from '@/components/finance/styled-select';
@@ -13,6 +13,7 @@ import { apiJson, apiRequest } from '@/lib/api-client';
 import { localizeCategories } from '@/lib/i18n/category-names';
 import { MAX_NAME_LENGTH } from '@/lib/finance/validation';
 import { useI18n } from '@/lib/i18n/client';
+import { useLoadEffect } from '@/lib/use-load-effect';
 import { usePendingAction } from '@/lib/use-pending-action';
 
 type Category = {
@@ -64,9 +65,7 @@ export function CategoriesManager() {
     }
   }, [reportError, t]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoadEffect(load);
 
   async function onCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
