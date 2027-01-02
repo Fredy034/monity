@@ -13,9 +13,10 @@ import { formatDateOnly, localDateOnly } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import {
   addMonths,
-  estimateGain,
-  estimateMonthlyPayout,
+  estimatePayment,
+  estimatePendingGain,
   type Investment,
+  nominalRate,
   type InvestmentPayout,
 } from '@/lib/finance/investments';
 import { useI18n } from '@/lib/i18n/client';
@@ -37,7 +38,9 @@ type FormProps = {
   onBusyChange: (isBusy: boolean) => void;
 };
 
-const TERMS = [1, 2, 3, 4, 5, 6, 9, 12, 18, 24, 36, 48, 60];
+const MAX_TERM = 120;
+/** A number that is safe to calculate with while the person is still writing it. */
+const monthsOf = (term: string) => Math.min(Math.max(Math.trunc(Number(term)), 0), MAX_TERM);
 
 function useSave({ onSaved, onBusyChange }: Pick<FormProps, 'onSaved' | 'onBusyChange'>) {
   const { t, errorText } = useI18n();
@@ -104,42 +107,70 @@ function FormFooter({ error, isPending, onCancel, label }: {
   );
 }
 
-function RateAndTerm({ rate, term, onRate, onTerm }: {
+function RateInput({ value, onChange, ...props }: {
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+  required?: boolean;
+}) {
+  return (
+    <input
+      {...props}
+      type='number'
+      inputMode='decimal'
+      step='0.001'
+      min='0'
+      max='100'
+      className={financeUi.input}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
+function RatesAndTerm({ rate, nominal, term, payout, onRate, onNominal, onTerm }: {
   rate: string;
+  nominal: string;
   term: string;
+  payout: InvestmentPayout;
   onRate: (value: string) => void;
+  onNominal: (value: string) => void;
   onTerm: (value: string) => void;
 }) {
   const { t, locale } = useI18n();
-  const plural = new Intl.PluralRules(locale);
-  const terms = [...new Set([...TERMS, Number(term)])].sort((a, b) => a - b);
+  const months = payout === 'monthly' ? 1 : monthsOf(term);
+  const equivalent = rate && months ? nominalRate(Number(rate), months) : null;
 
   return (
     <>
       <Field label={t('investments.rate')}>
-        <input
-          type='number'
-          inputMode='decimal'
-          step='0.001'
-          min='0'
-          max='100'
-          className={financeUi.input}
-          value={rate}
-          onChange={(event) => onRate(event.target.value)}
-          required
-        />
+        <RateInput value={rate} onChange={onRate} required />
+      </Field>
+      <Field
+        label={t('investments.nominalRate')}
+        help={
+          equivalent === null
+            ? t('investments.nominalHelp')
+            : t('investments.nominalEquivalent').replace(
+                '{rate}',
+                new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(equivalent),
+              )
+        }
+      >
+        <RateInput value={nominal} onChange={onNominal} />
       </Field>
       <Field label={t('investments.term')}>
-        <StyledSelect value={term} onChange={(event) => onTerm(event.target.value)}>
-          {terms.map((months) => (
-            <option key={months} value={months}>
-              {t(plural.select(months) === 'one' ? 'investments.months_one' : 'investments.months_other').replace(
-                '{count}',
-                String(months),
-              )}
-            </option>
-          ))}
-        </StyledSelect>
+        <input
+          type='number'
+          inputMode='numeric'
+          step='1'
+          min='1'
+          max={MAX_TERM}
+          className={financeUi.input}
+          value={term}
+          onChange={(event) => onTerm(event.target.value)}
+          required
+        />
       </Field>
     </>
   );
@@ -202,6 +233,7 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
   const [accountId, setAccountId] = useState(investment?.account_id ?? options[0]?.id ?? '');
   const [principal, setPrincipal] = useState(investment ? String(investment.principal) : '');
   const [rate, setRate] = useState(investment ? String(investment.annual_rate) : '');
+  const [nominal, setNominal] = useState(String(investment?.nominal_rate ?? ''));
   const [startDate, setStartDate] = useState(() => investment?.start_date ?? localDateOnly());
   const [term, setTerm] = useState(String(investment?.term_months ?? 12));
   const [payout, setPayout] = useState<InvestmentPayout>(investment?.payout ?? 'maturity');
@@ -209,8 +241,15 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
 
   const account = options.find((item) => item.id === accountId);
   const amount = Number(principal);
-  const monthly = estimateMonthlyPayout(amount, Number(rate));
-  const gain = payout === 'monthly' ? monthly * Number(term) : estimateGain(amount, Number(rate), Number(term));
+  const terms = {
+    principal: amount,
+    annual_rate: Number(rate),
+    nominal_rate: nominal === '' ? null : Number(nominal),
+    term_months: monthsOf(term),
+    payout,
+    currency: account?.currency ?? '',
+  };
+  const gain = estimatePendingGain(terms);
   const money = (value: number) =>
     displayFinancialValue(formatMoney(value, { locale, currency: account?.currency }), shouldMask);
   // The balance already lacks the amount that this CDT took before the correction.
@@ -223,6 +262,7 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
       accountId,
       principal: amount,
       annualRate: rate,
+      nominalRate: nominal,
       startDate,
       termMonths: Number(term),
       payout,
@@ -260,7 +300,15 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
             </Field>
           </>
         )}
-        <RateAndTerm rate={rate} term={term} onRate={setRate} onTerm={setTerm} />
+        <RatesAndTerm
+          rate={rate}
+          nominal={nominal}
+          term={term}
+          payout={payout}
+          onRate={setRate}
+          onNominal={setNominal}
+          onTerm={setTerm}
+        />
       </div>
 
       {investment?.payouts_count ? (
@@ -300,9 +348,9 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
                   tone: balance < 0 ? 'text-negative' : undefined,
                 },
               ]),
-          { label: t('investments.maturesOn'), value: startDate ? formatDateOnly(addMonths(startDate, Number(term)), locale) : '—' },
+          { label: t('investments.maturesOn'), value: startDate ? formatDateOnly(addMonths(startDate, monthsOf(term)), locale) : '—' },
           ...(payout === 'monthly'
-            ? [{ label: t('investments.monthlyInterest'), value: money(monthly), tone: 'text-positive' }]
+            ? [{ label: t('investments.monthlyInterest'), value: money(estimatePayment(terms)), tone: 'text-positive' }]
             : []),
           { label: t('investments.estimatedGain'), value: money(gain), tone: 'text-positive' },
           payout === 'monthly'
@@ -335,6 +383,7 @@ export function InvestmentCloseForm({ accounts, investment, ...props }: FormProp
     (options.find((item) => item.id === investment.account_id) ?? options[0])?.id ?? '',
   );
   const [rate, setRate] = useState(String(investment.annual_rate));
+  const [nominal, setNominal] = useState('');
   const [term, setTerm] = useState(String(investment.term_months));
   const [payout, setPayout] = useState<InvestmentPayout>(investment.payout);
 
@@ -351,7 +400,7 @@ export function InvestmentCloseForm({ accounts, investment, ...props }: FormProp
       outcome: isRenewed ? 'renewed' : 'collected',
       finalAmount: amount,
       closedOn,
-      ...(isRenewed ? { annualRate: rate, termMonths: Number(term), payout } : { accountId }),
+      ...(isRenewed ? { annualRate: rate, nominalRate: nominal, termMonths: Number(term), payout } : { accountId }),
     });
   }
 
@@ -392,7 +441,15 @@ export function InvestmentCloseForm({ accounts, investment, ...props }: FormProp
           />
         </Field>
         {isRenewed ? (
-          <RateAndTerm rate={rate} term={term} onRate={setRate} onTerm={setTerm} />
+          <RatesAndTerm
+            rate={rate}
+            nominal={nominal}
+            term={term}
+            payout={payout}
+            onRate={setRate}
+            onNominal={setNominal}
+            onTerm={setTerm}
+          />
         ) : (
           <Field label={t('investments.destinationAccount')} className='sm:col-span-2'>
             <StyledSelect value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
@@ -443,7 +500,7 @@ export function InvestmentPayoutForm({ accounts, investment, ...props }: FormPro
   const { error, isPending, save } = useSave(props);
   const options = accounts.filter((item) => item.is_active && item.currency === investment.currency);
   const number = investment.payouts_count + 1;
-  const [amount, setAmount] = useState(String(estimateMonthlyPayout(investment.principal, investment.annual_rate) || ''));
+  const [amount, setAmount] = useState(String(estimatePayment(investment) || ''));
   const [paidOn, setPaidOn] = useState(() => {
     const today = localDateOnly();
     const due = addMonths(investment.start_date, number);

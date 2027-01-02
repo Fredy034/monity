@@ -4,6 +4,9 @@ BEGIN;
 -- A CDT pays its interest at maturity or every month.
 ALTER TABLE public.investments
   ADD COLUMN IF NOT EXISTS payout TEXT NOT NULL DEFAULT 'maturity' CHECK (payout IN ('maturity', 'monthly'));
+-- The nominal rate that the bank shows, if the person wrote it. Otherwise it comes from the effective one.
+ALTER TABLE public.investments
+  ADD COLUMN IF NOT EXISTS nominal_rate NUMERIC(6, 3) CHECK (nominal_rate >= 0 AND nominal_rate <= 100);
 
 -- Which monthly payment of its CDT an income is. Empty in every other transaction.
 ALTER TABLE public.transactions
@@ -15,11 +18,12 @@ ALTER TABLE public.transactions
 CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_investment_payout
   ON public.transactions(investment_id, payout_number) WHERE payout_number IS NOT NULL;
 
--- The same functions as in 013, with the way to pay. What was already paid limits what can change.
+-- The same functions as in 013, with the way to pay and the nominal rate. What was already paid limits what can change.
 DROP FUNCTION IF EXISTS public.save_investment(UUID, UUID, NUMERIC, NUMERIC, DATE, INTEGER, BOOLEAN);
 CREATE OR REPLACE FUNCTION public.save_investment(
   p_id UUID, p_account_id UUID, p_principal NUMERIC, p_annual_rate NUMERIC,
-  p_start_date DATE, p_term_months INTEGER, p_is_deducted BOOLEAN, p_payout TEXT DEFAULT 'maturity'
+  p_start_date DATE, p_term_months INTEGER, p_is_deducted BOOLEAN, p_payout TEXT DEFAULT 'maturity',
+  p_nominal_rate NUMERIC DEFAULT NULL
 )
 RETURNS UUID
 LANGUAGE plpgsql
@@ -41,7 +45,8 @@ BEGIN
       RAISE EXCEPTION 'INVESTMENT_HAS_PAYOUTS';
     END IF;
     IF v_investment.renewed_from_id IS NOT NULL THEN
-      UPDATE public.investments SET annual_rate = p_annual_rate, term_months = p_term_months, payout = p_payout
+      UPDATE public.investments SET annual_rate = p_annual_rate, term_months = p_term_months, payout = p_payout,
+        nominal_rate = p_nominal_rate
       WHERE id = p_id;
       RETURN p_id;
     END IF;
@@ -52,10 +57,11 @@ BEGIN
 
   IF p_id IS NULL THEN
     INSERT INTO public.investments (
-      user_id, account_id, principal, contributed, annual_rate, start_date, term_months, is_deducted, payout
+      user_id, account_id, principal, contributed, annual_rate, start_date, term_months, is_deducted, payout,
+      nominal_rate
     ) VALUES (
       auth.uid(), p_account_id, p_principal, p_principal, p_annual_rate, p_start_date, p_term_months, p_is_deducted,
-      p_payout
+      p_payout, p_nominal_rate
     ) RETURNING id INTO v_id;
   ELSE
     IF v_last_payout IS NOT NULL AND (
@@ -66,7 +72,8 @@ BEGIN
     END IF;
     UPDATE public.investments SET
       account_id = p_account_id, principal = p_principal, contributed = p_principal, annual_rate = p_annual_rate,
-      start_date = p_start_date, term_months = p_term_months, is_deducted = p_is_deducted, payout = p_payout
+      start_date = p_start_date, term_months = p_term_months, is_deducted = p_is_deducted, payout = p_payout,
+      nominal_rate = p_nominal_rate
     WHERE id = p_id;
     DELETE FROM public.transactions WHERE investment_id = p_id AND payout_number IS NULL;
   END IF;
@@ -82,7 +89,7 @@ $$;
 DROP FUNCTION IF EXISTS public.renew_investment(UUID, NUMERIC, DATE, NUMERIC, INTEGER);
 CREATE OR REPLACE FUNCTION public.renew_investment(
   p_id UUID, p_final_amount NUMERIC, p_closed_on DATE, p_annual_rate NUMERIC, p_term_months INTEGER,
-  p_payout TEXT DEFAULT 'maturity'
+  p_payout TEXT DEFAULT 'maturity', p_nominal_rate NUMERIC DEFAULT NULL
 )
 RETURNS UUID
 LANGUAGE plpgsql
@@ -98,10 +105,10 @@ BEGIN
   WHERE id = p_id;
   INSERT INTO public.investments (
     user_id, account_id, principal, contributed, annual_rate, start_date, term_months, is_deducted, renewed_from_id,
-    payout
+    payout, nominal_rate
   ) VALUES (
     auth.uid(), v_investment.account_id, p_final_amount, v_investment.contributed, p_annual_rate, p_closed_on,
-    p_term_months, v_investment.is_deducted, p_id, p_payout
+    p_term_months, v_investment.is_deducted, p_id, p_payout, p_nominal_rate
   ) RETURNING id INTO v_id;
   RETURN v_id;
 END;
@@ -175,14 +182,14 @@ END;
 $$;
 
 REVOKE EXECUTE ON FUNCTION
-  public.save_investment(UUID, UUID, NUMERIC, NUMERIC, DATE, INTEGER, BOOLEAN, TEXT),
-  public.renew_investment(UUID, NUMERIC, DATE, NUMERIC, INTEGER, TEXT),
+  public.save_investment(UUID, UUID, NUMERIC, NUMERIC, DATE, INTEGER, BOOLEAN, TEXT, NUMERIC),
+  public.renew_investment(UUID, NUMERIC, DATE, NUMERIC, INTEGER, TEXT, NUMERIC),
   public.record_investment_payout(UUID, UUID, NUMERIC, DATE),
   public.undo_investment_payout(UUID)
 FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION
-  public.save_investment(UUID, UUID, NUMERIC, NUMERIC, DATE, INTEGER, BOOLEAN, TEXT),
-  public.renew_investment(UUID, NUMERIC, DATE, NUMERIC, INTEGER, TEXT),
+  public.save_investment(UUID, UUID, NUMERIC, NUMERIC, DATE, INTEGER, BOOLEAN, TEXT, NUMERIC),
+  public.renew_investment(UUID, NUMERIC, DATE, NUMERIC, INTEGER, TEXT, NUMERIC),
   public.record_investment_payout(UUID, UUID, NUMERIC, DATE),
   public.undo_investment_payout(UUID)
 TO authenticated;

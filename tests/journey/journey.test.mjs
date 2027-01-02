@@ -218,7 +218,7 @@ test('from sign-up to a correct balance', async (t) => {
     assert.deepEqual(await totals(), [1500000, 0, 0, 0]);
 
     // Monthly interest is income while the principal stays invested.
-    const monthly = { ...cdt, payout: 'monthly', termMonths: 2 };
+    const monthly = { ...cdt, payout: 'monthly', nominalRate: 9.5, termMonths: 2 };
     const paying = `/investments/${(await eva.api('/investments', 'POST', monthly)).data.id}`;
     const interest = { accountId: wallet.id, amount: 1500, paidOn: today };
     assert.equal((await eva.api(`${paying}/payouts`, 'POST', { ...interest, accountId: dollars.id })).error, 'INVALID_ACCOUNT');
@@ -235,7 +235,7 @@ test('from sign-up to a correct balance', async (t) => {
     assert.equal((await eva.api(paying, 'PATCH', { ...monthly, termMonths: 1 })).error, 'INVESTMENT_HAS_PAYOUTS');
     assert.equal((await eva.api(`${paying}/payouts`, 'DELETE')).status, 200);
     const paid = (await list()).find((item) => item.status === 'active');
-    assert.deepEqual([paid.payout, paid.payouts_count, paid.payouts_total], ['monthly', 1, 1500]);
+    assert.deepEqual([paid.payout, paid.nominal_rate, paid.payouts_count, paid.payouts_total], ['monthly', 9.5, 1, 1500]);
     // The principal returns with the last interest, and undoing that keeps the first payment.
     assert.equal((await eva.api(`${paying}/close`, 'POST', { ...collect, finalAmount: 201500 })).status, 200);
     assert.deepEqual(await totals(), [1503000, 0, 3000, 0]);

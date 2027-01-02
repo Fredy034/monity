@@ -13,6 +13,8 @@ export type Investment = {
   /** What came out of the accounts, before any renewal. */
   contributed: number;
   annual_rate: number;
+  /** As the bank shows it. Without it, the effective rate gives the interest. */
+  nominal_rate: number | null;
   start_date: string;
   term_months: number;
   maturity_date: string;
@@ -30,23 +32,30 @@ export type Investment = {
 const DAY_MS = 86_400_000;
 const utc = (date: string) => new Date(`${date}T00:00:00.000Z`).getTime();
 
-/** Gain of a whole term at an effective annual rate, before taxes. */
-export function estimateGain(principal: number, annualRate: number, termMonths: number) {
-  return Number((principal * ((1 + annualRate / 100) ** (termMonths / 12) - 1)).toFixed(2));
+type Terms = Pick<Investment, 'principal' | 'annual_rate' | 'nominal_rate' | 'term_months' | 'payout' | 'currency'>;
+
+/** Banks pay Colombian pesos without cents. */
+const roundMoney = (value: number, currency: string) => Number(value.toFixed(currency === 'COP' ? 0 : 2));
+
+/** The nominal rate of an effective one, for interest paid every so many months. */
+export function nominalRate(annualRate: number, months: number) {
+  return Number((((1 + annualRate / 100) ** (months / 12) - 1) * (12 / months) * 100).toFixed(3));
 }
 
-/** Interest of one month at an effective annual rate, before taxes. */
-export function estimateMonthlyPayout(principal: number, annualRate: number) {
-  return estimateGain(principal, annualRate, 1);
+/** Each payment of interest, before taxes: one for the whole term, or one a month. */
+export function estimatePayment(item: Terms) {
+  const months = item.payout === 'monthly' ? 1 : item.term_months;
+  const gain =
+    item.nominal_rate === null
+      ? (1 + item.annual_rate / 100) ** (months / 12) - 1
+      : ((item.nominal_rate / 100) * months) / 12;
+  return roundMoney(item.principal * gain, item.currency);
 }
 
 /** What a CDT still has to pay, before taxes. Interest paid every month does not earn more interest. */
-export function estimatePendingGain(
-  item: Pick<Investment, 'principal' | 'annual_rate' | 'term_months' | 'payout'> & { payouts_count?: number },
-) {
-  if (item.payout === 'maturity') return estimateGain(item.principal, item.annual_rate, item.term_months);
-  const pending = item.term_months - (item.payouts_count ?? 0);
-  return Number((estimateMonthlyPayout(item.principal, item.annual_rate) * pending).toFixed(2));
+export function estimatePendingGain(item: Terms & { payouts_count?: number }) {
+  const pending = item.payout === 'monthly' ? item.term_months - (item.payouts_count ?? 0) : 1;
+  return Number((estimatePayment(item) * pending).toFixed(2));
 }
 
 /** Same day some months later, or the last day of a shorter month, as PostgreSQL does. */
@@ -68,11 +77,7 @@ export function termProgress(startDate: string, maturityDate: string, today: str
 
 /** What is invested now, by currency. Money that has returned to an account no longer counts. */
 export function investedByCurrency(
-  investments: Array<
-    Pick<Investment, 'status' | 'currency' | 'principal' | 'annual_rate' | 'term_months' | 'payout'> & {
-      payouts_count?: number;
-    }
-  >,
+  investments: Array<Terms & { status: InvestmentStatus; payouts_count?: number }>,
 ) {
   const totals = new Map<string, { invested: number; gain: number }>();
   for (const item of investments) {

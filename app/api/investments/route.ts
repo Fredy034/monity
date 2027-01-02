@@ -16,7 +16,7 @@ export async function GET() {
       client.database
         .from('investments')
         .select(
-          'id, account_id, principal, contributed, annual_rate, start_date, term_months, maturity_date, is_deducted, payout, status, final_amount, closed_on, renewed_from_id',
+          'id, account_id, principal, contributed, annual_rate, nominal_rate, start_date, term_months, maturity_date, is_deducted, payout, status, final_amount, closed_on, renewed_from_id',
         )
         .eq('user_id', session.user.id)
         .order('maturity_date')
@@ -50,6 +50,7 @@ export async function GET() {
     principal: Number(item.principal),
     contributed: Number(item.contributed),
     annual_rate: Number(item.annual_rate),
+    nominal_rate: item.nominal_rate === null ? null : Number(item.nominal_rate),
     payouts_count: paidById.get(item.id)?.count ?? 0,
     payouts_total: Number((paidById.get(item.id)?.total ?? 0).toFixed(2)),
     final_amount: item.final_amount === null ? null : Number(item.final_amount),

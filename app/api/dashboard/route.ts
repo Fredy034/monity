@@ -104,7 +104,7 @@ export async function GET(request: Request) {
       .eq('period_month', dateOnly(selectedMonthStart)),
     client.database
       .from('investments')
-      .select('account_id, principal, annual_rate, term_months, payout, status')
+      .select('account_id, principal, annual_rate, nominal_rate, term_months, payout, status')
       .eq('user_id', session.user.id)
       .eq('status', 'active'),
   ]);
@@ -300,6 +300,7 @@ export async function GET(request: Request) {
       ...item,
       principal: Number(item.principal),
       annual_rate: Number(item.annual_rate),
+      nominal_rate: item.nominal_rate === null ? null : Number(item.nominal_rate),
       currency: accountCurrencyById.get(item.account_id) ?? 'USD',
     })),
   );

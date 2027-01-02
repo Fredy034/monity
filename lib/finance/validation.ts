@@ -372,9 +372,22 @@ function parseTerms(input: Record<string, unknown>) {
     return { ok: false as const, message: 'The rate must be between 0 and 100.' };
   }
   if (!Number.isInteger(term) || term < 1 || term > 120) return { ok: false as const, message: 'Invalid term.' };
+  const hasNominal = input.nominalRate !== undefined && input.nominalRate !== null && input.nominalRate !== '';
+  const nominal = hasNominal ? Number(input.nominalRate) : null;
+  if (nominal !== null && !(nominal >= 0 && nominal <= 100)) {
+    return { ok: false as const, message: 'The rate must be between 0 and 100.' };
+  }
   const payout = input.payout ?? 'maturity';
   if (payout !== 'maturity' && payout !== 'monthly') return { ok: false as const, message: 'Invalid payload.' };
-  return { ok: true as const, value: { p_annual_rate: Number(rate.toFixed(3)), p_term_months: term, p_payout: payout } };
+  return {
+    ok: true as const,
+    value: {
+      p_annual_rate: Number(rate.toFixed(3)),
+      p_nominal_rate: nominal === null ? null : Number(nominal.toFixed(3)),
+      p_term_months: term,
+      p_payout: payout,
+    },
+  };
 }
 
 export function parseInvestmentPayload(input: unknown) {

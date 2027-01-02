@@ -1,23 +1,34 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { addMonths, estimateGain, estimatePendingGain, investedByCurrency, investmentError, termProgress } from '../../lib/finance/investments.ts';
+import { addMonths, estimatePayment, estimatePendingGain, investedByCurrency, investmentError, nominalRate, termProgress } from '../../lib/finance/investments.ts';
 import { parseInvestmentClosePayload, parseInvestmentPayload, parseInvestmentPayoutPayload } from '../../lib/finance/validation.ts';
 
 const id = '11111111-2222-3333-4444-555555555555';
 
-test('the gain follows the effective annual rate', () => {
-  assert.equal(estimateGain(200_000, 10, 12), 20_000);
-  assert.equal(estimateGain(500_000, 9, 6), 22_015.33);
-  assert.equal(estimateGain(200_000, 0, 12), 0);
+const cdt = { principal: 200_000, annual_rate: 10, nominal_rate: null, term_months: 12, payout: 'maturity' as const, currency: 'COP' };
+
+test('the gain follows the effective annual rate, without cents in pesos', () => {
+  assert.equal(estimatePayment(cdt), 20_000);
+  assert.equal(estimatePayment({ ...cdt, principal: 500_000, annual_rate: 9, term_months: 6 }), 22_015);
+  assert.equal(estimatePayment({ ...cdt, principal: 500, annual_rate: 9, term_months: 6, currency: 'USD' }), 22.02);
+  assert.equal(estimatePayment({ ...cdt, annual_rate: 0 }), 0);
 });
 
 test('monthly interest does not earn more interest, and what was paid is no longer pending', () => {
-  const cdt = { principal: 200_000, annual_rate: 10, term_months: 12, payout: 'monthly' as const };
-  assert.equal(estimatePendingGain(cdt), 19_137.96);
-  assert.equal(estimatePendingGain({ ...cdt, payouts_count: 11 }), 1_594.83);
-  assert.equal(estimatePendingGain({ ...cdt, payouts_count: 12 }), 0);
-  assert.equal(estimatePendingGain({ ...cdt, payout: 'maturity' }), 20_000);
+  // What a bank answers for 500,000 pesos at 11.8 % effective: 11.206 % nominal and 56,028 of interest.
+  const monthly = { ...cdt, principal: 500_000, annual_rate: 11.8, payout: 'monthly' as const };
+  assert.equal(nominalRate(11.8, 1), 11.206);
+  assert.equal(nominalRate(11.8, 12), 11.8);
+  assert.equal(estimatePendingGain(monthly), 56_028);
+  assert.equal(estimatePendingGain({ ...monthly, nominal_rate: 11.206 }), 56_028);
+  assert.equal(estimatePendingGain({ ...monthly, payouts_count: 11 }), 4_669);
+  assert.equal(estimatePendingGain({ ...monthly, payouts_count: 12 }), 0);
+});
+
+test('the nominal rate of the bank wins over the effective one', () => {
+  assert.equal(estimatePayment({ ...cdt, nominal_rate: 12, payout: 'monthly' }), 2_000);
+  assert.equal(estimatePayment({ ...cdt, nominal_rate: 9, term_months: 6 }), 9_000);
 });
 
 test('a monthly payment needs an account, an amount and a date', () => {
@@ -41,7 +52,7 @@ test('the progress stays between the start and the end', () => {
 });
 
 test('only active investments count, and currencies are not mixed', () => {
-  const base = { annual_rate: 10, term_months: 12, payout: 'maturity' as const };
+  const base = { annual_rate: 10, nominal_rate: null, term_months: 12, payout: 'maturity' as const };
   const totals = investedByCurrency([
     { ...base, status: 'active', currency: 'COP', principal: 200_000 },
     { ...base, status: 'active', currency: 'COP', principal: 100_000 },
@@ -56,7 +67,7 @@ test('an investment needs an account, an amount, a rate, a date and a term', () 
   assert.equal(parseInvestmentPayload(valid).ok, true);
   for (const change of [
     { accountId: 'x' }, { principal: 0 }, { principal: 1e13 }, { annualRate: '' }, { annualRate: 101 },
-    { startDate: '2027-02-30' }, { termMonths: 1.5 }, { termMonths: 121 }, { isDeducted: 'yes' }, { payout: 'weekly' },
+    { startDate: '2027-02-30' }, { termMonths: 1.5 }, { termMonths: 121 }, { isDeducted: 'yes' }, { payout: 'weekly' }, { nominalRate: 'x' }, { nominalRate: -1 },
   ]) {
     assert.equal(parseInvestmentPayload({ ...valid, ...change }).ok, false, JSON.stringify(change));
   }

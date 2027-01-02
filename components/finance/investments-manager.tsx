@@ -20,8 +20,7 @@ import { formatDateOnly, localDateOnly } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import {
   addMonths,
-  estimateGain,
-  estimateMonthlyPayout,
+  estimatePayment,
   investedByCurrency,
   termProgress,
   type Investment,
@@ -121,6 +120,7 @@ export function InvestmentsManager() {
 
   const { investments, accounts } = data;
   const today = localDateOnly();
+  const rate = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
   const plural = new Intl.PluralRules(locale);
   const active = investments.filter((item) => item.status === 'active');
   const closed = investments
@@ -144,9 +144,7 @@ export function InvestmentsManager() {
 
   function renderActive(item: Investment) {
     const isMonthly = item.payout === 'monthly';
-    const gain = isMonthly
-      ? estimateMonthlyPayout(item.principal, item.annual_rate)
-      : estimateGain(item.principal, item.annual_rate, item.term_months);
+    const gain = estimatePayment(item);
     const hasPayoutLeft = isMonthly && item.payouts_count < item.term_months;
     const nextPayout = addMonths(item.start_date, item.payouts_count + 1);
     const isPayoutDue = hasPayoutLeft && nextPayout <= today;
@@ -162,8 +160,11 @@ export function InvestmentsManager() {
             <p className='text-sm text-content-muted'>
               {t(item.renewed_from_id ? 'investments.renewedRate' : 'investments.annualRate').replace(
                 '{rate}',
-                new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(item.annual_rate),
+                rate.format(item.annual_rate),
               )}
+              {item.nominal_rate === null
+                ? null
+                : ` · ${t('investments.nominalShort').replace('{rate}', rate.format(item.nominal_rate))}`}
             </p>
           </div>
           <div className='flex flex-wrap gap-2'>

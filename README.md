@@ -489,7 +489,7 @@ Creates and configures recurring-expense support:
 - 011 adds `user_acceptances`, account deletion and the cleanup of old technical records.
 - 012 limits the length of names and descriptions. Existing rows are not changed.
 - 013 adds `investments`, `transactions.investment_id` and the functions that change a CDT and its movements together. Apply it before publishing this version: the dashboard, transactions and account deletion read these columns. The previous version keeps working after it is applied.
-- 014 adds `investments.payout`, `transactions.payout_number` and the functions that record or undo a monthly interest payment. Apply it right after 013, before publishing this version.
+- 014 adds `investments.payout`, `investments.nominal_rate`, `transactions.payout_number` and the functions that record or undo a monthly interest payment. Apply it right after 013, before publishing this version.
 
 ## API Reference
 
@@ -668,7 +668,7 @@ Recurring payload (create):
 
 - `GET /api/investments`
 - `POST /api/investments`
-- `PATCH /api/investments/:id` corrects an active CDT. After a renewal only its rate, its term and its payout change
+- `PATCH /api/investments/:id` corrects an active CDT. After a renewal only its rate, its term, its nominal rate and its payout change
 - `DELETE /api/investments/:id` deletes a CDT and its movements. Deleting a renewal makes the previous CDT active again
 - `POST /api/investments/:id/close` ends an active CDT
 - `DELETE /api/investments/:id/close` undoes a collection
@@ -682,6 +682,7 @@ Investment payload (create and update):
   "accountId": "uuid",
   "principal": 200000,
   "annualRate": 10,
+  "nominalRate": null,
   "startDate": "2026-10-15",
   "termMonths": 12,
   "payout": "maturity",
@@ -690,6 +691,7 @@ Investment payload (create and update):
 ```
 
 - `annualRate` is the effective annual rate, from 0 to 100. `termMonths` goes from 1 to 120
+- `nominalRate` is optional. Send the one the bank shows to estimate the interest with it instead of `annualRate`
 - `payout` is `maturity` (default) or `monthly`. With recorded monthly payments it cannot go back to `maturity`, and the term cannot be shorter than what was paid
 - `isDeducted: true` takes the principal from the account. Use `false` when its balance no longer includes that money
 
@@ -704,14 +706,14 @@ Close payload when the money returns to an account with the same currency:
 }
 ```
 
-With `"outcome": "renewed"`, send `annualRate`, `termMonths` and optionally `payout` instead of `accountId`. The full amount opens another CDT and no balance changes.
+With `"outcome": "renewed"`, send `annualRate`, `termMonths` and optionally `payout` and `nominalRate` instead of `accountId`. The full amount opens another CDT and no balance changes.
 
 Monthly interest payload, only for an active CDT with `"payout": "monthly"`:
 
 ```json
 {
   "accountId": "uuid",
-  "amount": 1594.83,
+  "amount": 1595,
   "paidOn": "2026-11-15"
 }
 ```
