@@ -11,7 +11,13 @@ import { RadioCard } from '@/components/ui/radio-card';
 import { apiRequest } from '@/lib/api-client';
 import { formatDateOnly, localDateOnly } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
-import { addMonths, estimateGain, type Investment } from '@/lib/finance/investments';
+import {
+  addMonths,
+  estimateGain,
+  estimateMonthlyPayout,
+  type Investment,
+  type InvestmentPayout,
+} from '@/lib/finance/investments';
 import { useI18n } from '@/lib/i18n/client';
 import { usePendingAction } from '@/lib/use-pending-action';
 
@@ -139,6 +145,30 @@ function RateAndTerm({ rate, term, onRate, onTerm }: {
   );
 }
 
+function PayoutChoice({ value, onChange }: { value: InvestmentPayout; onChange: (value: InvestmentPayout) => void }) {
+  const { t } = useI18n();
+  const groupName = useId();
+  return (
+    <fieldset className='space-y-2'>
+      <legend className='mb-2 text-sm font-medium text-content-muted'>{t('investments.payoutQuestion')}</legend>
+      <RadioCard
+        name={groupName}
+        label={t('investments.payoutMaturity')}
+        help={t('investments.payoutMaturityHelp')}
+        checked={value === 'maturity'}
+        onSelect={() => onChange('maturity')}
+      />
+      <RadioCard
+        name={groupName}
+        label={t('investments.payoutMonthly')}
+        help={t('investments.payoutMonthlyHelp')}
+        checked={value === 'monthly'}
+        onSelect={() => onChange('monthly')}
+      />
+    </fieldset>
+  );
+}
+
 function AmountInput({ value, onChange, ...props }: {
   id?: string;
   value: string;
@@ -166,7 +196,7 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
   const { shouldMask } = useFinancialPrivacy();
   const { error, isPending, save } = useSave(props);
   const groupName = useId();
-  // The money of a renewed CDT came from the one before it, so only its rate and term can change.
+  // The money of a renewed CDT came from the one before it, so only its rate, its term and how it pays can change.
   const isRenewal = Boolean(investment?.renewed_from_id);
   const options = accounts.filter((item) => item.is_active || item.id === investment?.account_id);
   const [accountId, setAccountId] = useState(investment?.account_id ?? options[0]?.id ?? '');
@@ -174,11 +204,13 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
   const [rate, setRate] = useState(investment ? String(investment.annual_rate) : '');
   const [startDate, setStartDate] = useState(() => investment?.start_date ?? localDateOnly());
   const [term, setTerm] = useState(String(investment?.term_months ?? 12));
+  const [payout, setPayout] = useState<InvestmentPayout>(investment?.payout ?? 'maturity');
   const [isDeducted, setIsDeducted] = useState(investment?.is_deducted ?? true);
 
   const account = options.find((item) => item.id === accountId);
   const amount = Number(principal);
-  const gain = estimateGain(amount, Number(rate), Number(term));
+  const monthly = estimateMonthlyPayout(amount, Number(rate));
+  const gain = payout === 'monthly' ? monthly * Number(term) : estimateGain(amount, Number(rate), Number(term));
   const money = (value: number) =>
     displayFinancialValue(formatMoney(value, { locale, currency: account?.currency }), shouldMask);
   // The balance already lacks the amount that this CDT took before the correction.
@@ -193,6 +225,7 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
       annualRate: rate,
       startDate,
       termMonths: Number(term),
+      payout,
       isDeducted,
     });
   }
@@ -230,6 +263,12 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
         <RateAndTerm rate={rate} term={term} onRate={setRate} onTerm={setTerm} />
       </div>
 
+      {investment?.payouts_count ? (
+        <p className={financeUi.mutedText}>{t('investments.payoutLocked')}</p>
+      ) : (
+        <PayoutChoice value={payout} onChange={setPayout} />
+      )}
+
       {isRenewal ? null : (
         <fieldset className='space-y-2'>
           <legend className='mb-2 text-sm font-medium text-content-muted'>{t('investments.deductedQuestion')}</legend>
@@ -262,8 +301,13 @@ export function InvestmentForm({ accounts, investment, ...props }: FormProps & {
                 },
               ]),
           { label: t('investments.maturesOn'), value: startDate ? formatDateOnly(addMonths(startDate, Number(term)), locale) : '—' },
+          ...(payout === 'monthly'
+            ? [{ label: t('investments.monthlyInterest'), value: money(monthly), tone: 'text-positive' }]
+            : []),
           { label: t('investments.estimatedGain'), value: money(gain), tone: 'text-positive' },
-          { label: t('investments.expectedTotal'), value: money(amount + gain) },
+          payout === 'monthly'
+            ? { label: t('investments.principalAtMaturity'), value: money(amount) }
+            : { label: t('investments.expectedTotal'), value: money(amount + gain) },
         ]}
         note={t('investments.beforeTax')}
       />
@@ -280,7 +324,9 @@ export function InvestmentCloseForm({ accounts, investment, ...props }: FormProp
   const groupName = useId();
   const options = accounts.filter((item) => item.is_active && item.currency === investment.currency);
   const [isRenewed, setIsRenewed] = useState(false);
-  const [finalAmount, setFinalAmount] = useState('');
+  const isMonthly = investment.payout === 'monthly';
+  // The interest was paid along the way, so the principal is what usually returns.
+  const [finalAmount, setFinalAmount] = useState(isMonthly ? String(investment.principal) : '');
   const [closedOn, setClosedOn] = useState(() => {
     const today = localDateOnly();
     return investment.maturity_date < today ? investment.maturity_date : today;
@@ -290,9 +336,10 @@ export function InvestmentCloseForm({ accounts, investment, ...props }: FormProp
   );
   const [rate, setRate] = useState(String(investment.annual_rate));
   const [term, setTerm] = useState(String(investment.term_months));
+  const [payout, setPayout] = useState<InvestmentPayout>(investment.payout);
 
   const amount = Number(finalAmount);
-  const gain = finalAmount ? amount - investment.principal : 0;
+  const gain = finalAmount ? amount - investment.principal + investment.payouts_total : 0;
   const earlierGain = investment.principal - investment.contributed;
   const account = options.find((item) => item.id === accountId);
   const money = (value: number) =>
@@ -304,7 +351,7 @@ export function InvestmentCloseForm({ accounts, investment, ...props }: FormProp
       outcome: isRenewed ? 'renewed' : 'collected',
       finalAmount: amount,
       closedOn,
-      ...(isRenewed ? { annualRate: rate, termMonths: Number(term) } : { accountId }),
+      ...(isRenewed ? { annualRate: rate, termMonths: Number(term), payout } : { accountId }),
     });
   }
 
@@ -327,6 +374,8 @@ export function InvestmentCloseForm({ accounts, investment, ...props }: FormProp
           onSelect={() => setIsRenewed(true)}
         />
       </fieldset>
+
+      {isMonthly ? <p className={financeUi.mutedText}>{t('investments.monthlyCloseHelp')}</p> : null}
 
       <div className='grid gap-3 sm:grid-cols-2'>
         <Field label={`${t(isRenewed ? 'investments.renewedAmount' : 'investments.receivedAmount')} (${investment.currency})`}>
@@ -357,9 +406,14 @@ export function InvestmentCloseForm({ accounts, investment, ...props }: FormProp
         )}
       </div>
 
+      {isRenewed ? <PayoutChoice value={payout} onChange={setPayout} /> : null}
+
       <Summary
         rows={[
           { label: t('investments.principal'), value: money(investment.principal) },
+          ...(investment.payouts_total > 0
+            ? [{ label: t('investments.receivedInterest'), value: money(investment.payouts_total) }]
+            : []),
           {
             label: t(gain < 0 ? 'investments.difference' : 'investments.realGain'),
             value: money(gain),
@@ -376,6 +430,79 @@ export function InvestmentCloseForm({ accounts, investment, ...props }: FormProp
           },
         ]}
         note={t(isRenewed ? 'investments.renewNote' : 'investments.collectNote')}
+      />
+      <FormFooter error={error} isPending={isPending} onCancel={props.onCancel} label={t('common.save')} />
+    </form>
+  );
+}
+
+/** Records the next monthly payment of a CDT. */
+export function InvestmentPayoutForm({ accounts, investment, ...props }: FormProps & { investment: Investment }) {
+  const { t, locale } = useI18n();
+  const { shouldMask } = useFinancialPrivacy();
+  const { error, isPending, save } = useSave(props);
+  const options = accounts.filter((item) => item.is_active && item.currency === investment.currency);
+  const number = investment.payouts_count + 1;
+  const [amount, setAmount] = useState(String(estimateMonthlyPayout(investment.principal, investment.annual_rate) || ''));
+  const [paidOn, setPaidOn] = useState(() => {
+    const today = localDateOnly();
+    const due = addMonths(investment.start_date, number);
+    return due < today ? due : today;
+  });
+  const [accountId, setAccountId] = useState(
+    (options.find((item) => item.id === investment.account_id) ?? options[0])?.id ?? '',
+  );
+  const account = options.find((item) => item.id === accountId);
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    void save(`/api/investments/${investment.id}/payouts`, 'POST', { accountId, amount: Number(amount), paidOn });
+  }
+
+  return (
+    <form className='space-y-4' onSubmit={onSubmit}>
+      <div className='grid gap-3 sm:grid-cols-2'>
+        <Field label={`${t('investments.payoutAmount')} (${investment.currency})`}>
+          <AmountInput value={amount} onChange={setAmount} />
+        </Field>
+        <Field label={t('investments.receivedOn')}>
+          <input
+            type='date'
+            className={financeUi.input}
+            min={investment.start_date}
+            value={paidOn}
+            onChange={(event) => setPaidOn(event.target.value)}
+            required
+          />
+        </Field>
+        <Field label={t('investments.destinationAccount')} className='sm:col-span-2'>
+          <StyledSelect value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
+            {options.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </StyledSelect>
+        </Field>
+      </div>
+      <Summary
+        rows={[
+          {
+            label: t('investments.payoutNumber'),
+            value: t('investments.payoutProgress')
+              .replace('{count}', String(number))
+              .replace('{total}', String(investment.term_months)),
+          },
+          {
+            label: t('investments.entersAccount').replace('{account}', () => account?.name ?? ''),
+            value: displayFinancialValue(
+              formatMoney(Number(amount), { locale, currency: investment.currency }),
+              shouldMask,
+            ),
+            tone: 'text-positive',
+          },
+        ]}
+        note={t('investments.payoutNote')}
       />
       <FormFooter error={error} isPending={isPending} onCancel={props.onCancel} label={t('common.save')} />
     </form>

@@ -132,6 +132,14 @@ export const API_ERROR_TEXT: Record<string, LocalizedText> = {
     en: 'The date cannot be before the CDT was opened.',
     es: 'La fecha no puede ser anterior a la apertura del CDT.',
   },
+  INVESTMENT_HAS_PAYOUTS: {
+    en: 'The monthly payments you recorded do not allow this change. Undo them first.',
+    es: 'Los pagos mensuales que registraste no permiten este cambio. Deshazlos primero.',
+  },
+  INVESTMENT_NO_PAYOUT_DUE: {
+    en: 'This CDT has no monthly payment left to record.',
+    es: 'Este CDT no tiene más pagos mensuales por registrar.',
+  },
   TRANSACTION_FROM_INVESTMENT: {
     en: 'This transaction belongs to a CDT. Change it in Investments.',
     es: 'Este movimiento es de un CDT. Cámbialo en Inversiones.',

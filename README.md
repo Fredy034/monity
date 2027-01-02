@@ -10,7 +10,7 @@ Monity is a secure personal finance tracker built with Next.js and Supabase.
 - **Transactions**: Add, edit, and filter income, expenses, account transfers and balance adjustments. Import and export with the fixed CSV template described below.
 - **Budgets**: Set monthly category limits in a selected account currency and track matching-currency utilization.
 - **Recurring Expenses**: Automate weekly, biweekly, monthly, quarterly, or yearly expenses.
-- **Investments**: Register CDTs (fixed-term deposits) paid from an account. Invested money is shown apart from the available balance, and only the gain counts as income.
+- **Investments**: Register CDTs (fixed-term deposits) paid from an account. Invested money is shown apart from the available balance, and only the gain counts as income. Interest can be paid at maturity or every month.
 - **Categories**: Organize your finances with system and custom categories, color coding, and easy editing.
 - **Dashboard & Insights**: Visualize balances, income, expenses, and trends with interactive charts and analytics.
 - **Currency-safe summaries**: View totals grouped by currency. Charts and insights use one selected currency; Monity does not convert dashboard totals.
@@ -128,6 +128,7 @@ app/
     insights/route.ts
     investments/
       [id]/close/route.ts
+      [id]/payouts/route.ts
       [id]/route.ts
       route.ts
     reminders/
@@ -232,6 +233,7 @@ insforge/
     011_privacy.sql
     012_text_limits.sql
     013_investments.sql
+    014_investment_payouts.sql
 
 lib/
   api-client.ts
@@ -360,7 +362,7 @@ Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_K
 
 1. Install Node.js 24 and pnpm.
 2. Configure `.env.local`.
-3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–013 in order for a fresh database, or only pending scripts for an existing project.
+3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–014 in order for a fresh database, or only pending scripts for an existing project.
 4. Install dependencies and start the app. Run the tests and lint in a separate terminal while the development server is running.
 
 <!-- commands:local -->
@@ -475,7 +477,7 @@ Creates and configures recurring-expense support:
 - recurring generation function and supporting constraints/indexes
 - RLS policies for recurring entities
 
-### Migrations 004–013
+### Migrations 004–014
 
 - 004 adds transaction pagination indexes.
 - 005 adds time zones, currency conversion and `exchange_rates`.
@@ -487,6 +489,7 @@ Creates and configures recurring-expense support:
 - 011 adds `user_acceptances`, account deletion and the cleanup of old technical records.
 - 012 limits the length of names and descriptions. Existing rows are not changed.
 - 013 adds `investments`, `transactions.investment_id` and the functions that change a CDT and its movements together. Apply it before publishing this version: the dashboard, transactions and account deletion read these columns. The previous version keeps working after it is applied.
+- 014 adds `investments.payout`, `transactions.payout_number` and the functions that record or undo a monthly interest payment. Apply it right after 013, before publishing this version.
 
 ## API Reference
 
@@ -665,10 +668,12 @@ Recurring payload (create):
 
 - `GET /api/investments`
 - `POST /api/investments`
-- `PATCH /api/investments/:id` corrects an active CDT. After a renewal only its rate and term change
+- `PATCH /api/investments/:id` corrects an active CDT. After a renewal only its rate, its term and its payout change
 - `DELETE /api/investments/:id` deletes a CDT and its movements. Deleting a renewal makes the previous CDT active again
 - `POST /api/investments/:id/close` ends an active CDT
 - `DELETE /api/investments/:id/close` undoes a collection
+- `POST /api/investments/:id/payouts` records the next monthly interest payment as income
+- `DELETE /api/investments/:id/payouts` removes the last one
 
 Investment payload (create and update):
 
@@ -679,11 +684,13 @@ Investment payload (create and update):
   "annualRate": 10,
   "startDate": "2026-10-15",
   "termMonths": 12,
+  "payout": "maturity",
   "isDeducted": true
 }
 ```
 
 - `annualRate` is the effective annual rate, from 0 to 100. `termMonths` goes from 1 to 120
+- `payout` is `maturity` (default) or `monthly`. With recorded monthly payments it cannot go back to `maturity`, and the term cannot be shorter than what was paid
 - `isDeducted: true` takes the principal from the account. Use `false` when its balance no longer includes that money
 
 Close payload when the money returns to an account with the same currency:
@@ -697,7 +704,17 @@ Close payload when the money returns to an account with the same currency:
 }
 ```
 
-With `"outcome": "renewed"`, send `annualRate` and `termMonths` instead of `accountId`. The full amount opens another CDT and no balance changes.
+With `"outcome": "renewed"`, send `annualRate`, `termMonths` and optionally `payout` instead of `accountId`. The full amount opens another CDT and no balance changes.
+
+Monthly interest payload, only for an active CDT with `"payout": "monthly"`:
+
+```json
+{
+  "accountId": "uuid",
+  "amount": 1594.83,
+  "paidOn": "2026-11-15"
+}
+```
 
 ### Reminders and scheduling
 

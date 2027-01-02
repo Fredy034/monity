@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { addMonths, estimateGain, investedByCurrency, investmentError, termProgress } from '../../lib/finance/investments.ts';
-import { parseInvestmentClosePayload, parseInvestmentPayload } from '../../lib/finance/validation.ts';
+import { addMonths, estimateGain, estimatePendingGain, investedByCurrency, investmentError, termProgress } from '../../lib/finance/investments.ts';
+import { parseInvestmentClosePayload, parseInvestmentPayload, parseInvestmentPayoutPayload } from '../../lib/finance/validation.ts';
 
 const id = '11111111-2222-3333-4444-555555555555';
 
@@ -10,6 +10,22 @@ test('the gain follows the effective annual rate', () => {
   assert.equal(estimateGain(200_000, 10, 12), 20_000);
   assert.equal(estimateGain(500_000, 9, 6), 22_015.33);
   assert.equal(estimateGain(200_000, 0, 12), 0);
+});
+
+test('monthly interest does not earn more interest, and what was paid is no longer pending', () => {
+  const cdt = { principal: 200_000, annual_rate: 10, term_months: 12, payout: 'monthly' as const };
+  assert.equal(estimatePendingGain(cdt), 19_137.96);
+  assert.equal(estimatePendingGain({ ...cdt, payouts_count: 11 }), 1_594.83);
+  assert.equal(estimatePendingGain({ ...cdt, payouts_count: 12 }), 0);
+  assert.equal(estimatePendingGain({ ...cdt, payout: 'maturity' }), 20_000);
+});
+
+test('a monthly payment needs an account, an amount and a date', () => {
+  const valid = { accountId: id, amount: 1_594.83, paidOn: '2026-11-15' };
+  assert.equal(parseInvestmentPayoutPayload(valid).ok, true);
+  for (const change of [{ accountId: '' }, { amount: 0 }, { amount: 1e13 }, { paidOn: 'hoy' }]) {
+    assert.equal(parseInvestmentPayoutPayload({ ...valid, ...change }).ok, false, JSON.stringify(change));
+  }
 });
 
 test('a term ends on the same day, or on the last one of a shorter month', () => {
@@ -25,7 +41,7 @@ test('the progress stays between the start and the end', () => {
 });
 
 test('only active investments count, and currencies are not mixed', () => {
-  const base = { annual_rate: 10, term_months: 12 };
+  const base = { annual_rate: 10, term_months: 12, payout: 'maturity' as const };
   const totals = investedByCurrency([
     { ...base, status: 'active', currency: 'COP', principal: 200_000 },
     { ...base, status: 'active', currency: 'COP', principal: 100_000 },
@@ -40,7 +56,7 @@ test('an investment needs an account, an amount, a rate, a date and a term', () 
   assert.equal(parseInvestmentPayload(valid).ok, true);
   for (const change of [
     { accountId: 'x' }, { principal: 0 }, { principal: 1e13 }, { annualRate: '' }, { annualRate: 101 },
-    { startDate: '2027-02-30' }, { termMonths: 1.5 }, { termMonths: 121 }, { isDeducted: 'yes' },
+    { startDate: '2027-02-30' }, { termMonths: 1.5 }, { termMonths: 121 }, { isDeducted: 'yes' }, { payout: 'weekly' },
   ]) {
     assert.equal(parseInvestmentPayload({ ...valid, ...change }).ok, false, JSON.stringify(change));
   }

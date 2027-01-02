@@ -5,7 +5,12 @@ import { useCallback, useState } from 'react';
 
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
-import { InvestmentCloseForm, InvestmentForm, type InvestmentAccount } from '@/components/finance/investment-forms';
+import {
+  InvestmentCloseForm,
+  InvestmentForm,
+  InvestmentPayoutForm,
+  type InvestmentAccount,
+} from '@/components/finance/investment-forms';
 import { financeUi } from '@/components/finance/ui';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -13,12 +18,19 @@ import { useToast } from '@/components/ui/toast-provider';
 import { apiJson, apiRequest } from '@/lib/api-client';
 import { formatDateOnly, localDateOnly } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
-import { estimateGain, investedByCurrency, termProgress, type Investment } from '@/lib/finance/investments';
+import {
+  addMonths,
+  estimateGain,
+  estimateMonthlyPayout,
+  investedByCurrency,
+  termProgress,
+  type Investment,
+} from '@/lib/finance/investments';
 import { useI18n } from '@/lib/i18n/client';
 import { useLoadEffect } from '@/lib/use-load-effect';
 import { usePendingAction } from '@/lib/use-pending-action';
 
-type OpenDialog = { kind: 'create' } | { kind: 'edit' | 'close' | 'delete'; investment: Investment };
+type OpenDialog = { kind: 'create' } | { kind: 'edit' | 'close' | 'payout' | 'delete'; investment: Investment };
 
 export function InvestmentsManager() {
   const { t, locale, errorText, withLocale } = useI18n();
@@ -69,19 +81,23 @@ export function InvestmentsManager() {
     });
   }
 
-  async function onReopen(investment: Investment) {
+  async function onUndo(investment: Investment, target: 'close' | 'payouts') {
+    const isPayout = target === 'payouts';
     await run(async () => {
       try {
-        await apiRequest(`/api/investments/${investment.id}/close`, { method: 'DELETE' });
+        await apiRequest(`/api/investments/${investment.id}/${target}`, { method: 'DELETE' });
       } catch (reason) {
         addToast({
-          title: t('investments.reopenFailed'),
+          title: t(isPayout ? 'investments.payoutUndoFailed' : 'investments.reopenFailed'),
           description: errorText(reason, t('investments.saveFailed')),
           variant: 'error',
         });
         return;
       }
-      addToast({ title: t('investments.reopenedTitle'), description: t('investments.reopenedText') });
+      addToast({
+        title: t(isPayout ? 'investments.payoutUndoneTitle' : 'investments.reopenedTitle'),
+        description: t(isPayout ? 'investments.payoutUndoneText' : 'investments.reopenedText'),
+      });
       await load();
     });
   }
@@ -127,7 +143,13 @@ export function InvestmentsManager() {
   );
 
   function renderActive(item: Investment) {
-    const gain = estimateGain(item.principal, item.annual_rate, item.term_months);
+    const isMonthly = item.payout === 'monthly';
+    const gain = isMonthly
+      ? estimateMonthlyPayout(item.principal, item.annual_rate)
+      : estimateGain(item.principal, item.annual_rate, item.term_months);
+    const hasPayoutLeft = isMonthly && item.payouts_count < item.term_months;
+    const nextPayout = addMonths(item.start_date, item.payouts_count + 1);
+    const isPayoutDue = hasPayoutLeft && nextPayout <= today;
     const { daysLeft, percent } = termProgress(item.start_date, item.maturity_date, today);
     const hasMatured = item.maturity_date <= today;
     const maturity = formatDateOnly(item.maturity_date, locale);
@@ -145,8 +167,17 @@ export function InvestmentsManager() {
             </p>
           </div>
           <div className='flex flex-wrap gap-2'>
+            {hasPayoutLeft ? (
+              <Button
+                variant={isPayoutDue ? 'primary' : 'secondary'}
+                className='w-full sm:w-auto'
+                onClick={() => setDialog({ kind: 'payout', investment: item })}
+              >
+                {t('investments.registerPayout')}
+              </Button>
+            ) : null}
             <Button
-              variant={hasMatured ? 'primary' : 'secondary'}
+              variant={hasMatured && !isPayoutDue ? 'primary' : 'secondary'}
               className='w-full sm:w-auto'
               onClick={() => setDialog({ kind: 'close', investment: item })}
             >
@@ -162,9 +193,38 @@ export function InvestmentsManager() {
         </div>
         <dl className='grid gap-3 sm:grid-cols-3'>
           {figure(t('investments.principal'), money(item.principal, item.currency))}
-          {figure(t('investments.estimatedGain'), money(gain, item.currency), 'text-positive')}
-          {figure(t('investments.expectedTotal'), money(item.principal + gain, item.currency))}
+          {figure(
+            t(isMonthly ? 'investments.monthlyInterest' : 'investments.estimatedGain'),
+            money(gain, item.currency),
+            'text-positive',
+          )}
+          {isMonthly
+            ? figure(t('investments.receivedInterest'), money(item.payouts_total, item.currency))
+            : figure(t('investments.expectedTotal'), money(item.principal + gain, item.currency))}
         </dl>
+        {isMonthly ? (
+          <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-content-muted'>
+            <p>
+              <span className={isPayoutDue ? 'font-semibold text-warning' : undefined}>
+                {hasPayoutLeft
+                  ? t(isPayoutDue ? 'investments.payoutDue' : 'investments.nextPayout').replace(
+                      '{date}',
+                      formatDateOnly(nextPayout, locale),
+                    )
+                  : t('investments.allPayoutsReceived')}
+              </span>{' '}
+              ·{' '}
+              {t('investments.payoutProgress')
+                .replace('{count}', String(item.payouts_count))
+                .replace('{total}', String(item.term_months))}
+            </p>
+            {item.payouts_count > 0 ? (
+              <Button onClick={() => void onUndo(item, 'payouts')} disabled={isPending}>
+                {t('investments.undoPayout')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <div>
           <div aria-hidden='true' className='h-2 overflow-hidden rounded-full bg-line'>
             <div className='h-2 rounded-full bg-(--chart-balance)' style={{ width: `${percent}%` }} />
@@ -193,7 +253,7 @@ export function InvestmentsManager() {
   }
 
   function renderClosed(item: Investment) {
-    const gain = (item.final_amount ?? 0) - item.principal;
+    const gain = (item.final_amount ?? 0) - item.principal + item.payouts_total;
     return (
       <article
         key={item.id}
@@ -213,10 +273,15 @@ export function InvestmentsManager() {
               ({money(gain, item.currency)})
             </span>
           </p>
+          {item.payouts_total > 0 ? (
+            <p className='text-sm text-content-muted'>
+              {t('investments.includesInterest').replace('{amount}', () => money(item.payouts_total, item.currency))}
+            </p>
+          ) : null}
         </div>
         {item.status === 'collected' ? (
           <div className='flex flex-wrap gap-2'>
-            <Button className='flex-1 sm:flex-none' onClick={() => void onReopen(item)} disabled={isPending}>
+            <Button className='flex-1 sm:flex-none' onClick={() => void onUndo(item, 'close')} disabled={isPending}>
               {t('investments.reopen')}
             </Button>
             <Button variant='danger' className='flex-1 sm:flex-none' onClick={() => openDelete(item)}>
@@ -307,7 +372,9 @@ export function InvestmentsManager() {
               ? 'investments.register'
               : dialog.kind === 'edit'
                 ? 'investments.editTitle'
-                : 'investments.registerClose',
+                : dialog.kind === 'payout'
+                  ? 'investments.registerPayout'
+                  : 'investments.registerClose',
           )}
           description={dialog.kind === 'create' ? t('investments.registerHelp') : title(dialog.investment)}
           closeLabel={t('common.close')}
@@ -316,6 +383,8 @@ export function InvestmentsManager() {
         >
           {dialog.kind === 'close' ? (
             <InvestmentCloseForm {...formProps} investment={dialog.investment} />
+          ) : dialog.kind === 'payout' ? (
+            <InvestmentPayoutForm {...formProps} investment={dialog.investment} />
           ) : (
             <InvestmentForm {...formProps} investment={dialog.kind === 'edit' ? dialog.investment : undefined} />
           )}

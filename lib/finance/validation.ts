@@ -364,7 +364,7 @@ export function signedAmount(type: TransactionType, amount: number): number {
 /** NUMERIC(14, 2) in the database holds up to twelve digits before the decimals. */
 const MAX_AMOUNT = 999_999_999_999.99;
 
-function parseRateAndTerm(input: Record<string, unknown>) {
+function parseTerms(input: Record<string, unknown>) {
   // An empty field is not a rate of zero.
   const rate = input.annualRate === '' || input.annualRate === null ? NaN : Number(input.annualRate);
   const term = Number(input.termMonths);
@@ -372,7 +372,9 @@ function parseRateAndTerm(input: Record<string, unknown>) {
     return { ok: false as const, message: 'The rate must be between 0 and 100.' };
   }
   if (!Number.isInteger(term) || term < 1 || term > 120) return { ok: false as const, message: 'Invalid term.' };
-  return { ok: true as const, value: { p_annual_rate: Number(rate.toFixed(3)), p_term_months: term } };
+  const payout = input.payout ?? 'maturity';
+  if (payout !== 'maturity' && payout !== 'monthly') return { ok: false as const, message: 'Invalid payload.' };
+  return { ok: true as const, value: { p_annual_rate: Number(rate.toFixed(3)), p_term_months: term, p_payout: payout } };
 }
 
 export function parseInvestmentPayload(input: unknown) {
@@ -387,7 +389,7 @@ export function parseInvestmentPayload(input: unknown) {
   if (principal > MAX_AMOUNT) return { ok: false as const, message: 'The amount is too large.' };
   if (!startDate) return { ok: false as const, message: 'Invalid start date.' };
   if (typeof input.isDeducted !== 'boolean') return { ok: false as const, message: 'Invalid payload.' };
-  const terms = parseRateAndTerm(input);
+  const terms = parseTerms(input);
   if (!terms.ok) return terms;
 
   return {
@@ -400,6 +402,20 @@ export function parseInvestmentPayload(input: unknown) {
       ...terms.value,
     },
   };
+}
+
+export function parseInvestmentPayoutPayload(input: unknown) {
+  if (!isObject(input)) return { ok: false as const, message: 'Invalid payload.' };
+
+  const accountId = parseUuid(input.accountId);
+  const amount = parseAmount(input.amount);
+  const paidOn = parseIsoDate(input.paidOn);
+
+  if (!accountId) return { ok: false as const, message: 'Associated account is required.' };
+  if (amount === null || amount <= 0) return { ok: false as const, message: 'Amount must be greater than 0.' };
+  if (amount > MAX_AMOUNT) return { ok: false as const, message: 'The amount is too large.' };
+  if (!paidOn) return { ok: false as const, message: 'Invalid transaction date.' };
+  return { ok: true as const, value: { p_account_id: accountId, p_amount: amount, p_paid_on: paidOn } };
 }
 
 export function parseInvestmentClosePayload(input: unknown) {
@@ -419,7 +435,7 @@ export function parseInvestmentClosePayload(input: unknown) {
     return { ok: true as const, action: 'collect_investment', value: { ...common, p_account_id: accountId } };
   }
   if (input.outcome === 'renewed') {
-    const terms = parseRateAndTerm(input);
+    const terms = parseTerms(input);
     if (!terms.ok) return terms;
     return { ok: true as const, action: 'renew_investment', value: { ...common, ...terms.value } };
   }

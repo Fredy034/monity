@@ -104,7 +104,7 @@ export async function GET(request: Request) {
       .eq('period_month', dateOnly(selectedMonthStart)),
     client.database
       .from('investments')
-      .select('account_id, principal, annual_rate, term_months, status')
+      .select('account_id, principal, annual_rate, term_months, payout, status')
       .eq('user_id', session.user.id)
       .eq('status', 'active'),
   ]);

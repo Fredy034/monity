@@ -5,7 +5,7 @@ import { parseInvestmentPayload, parseUuid } from '@/lib/finance/validation';
 import { getErrorMessage, jsonError, readJsonBody } from '@/lib/insforge/api';
 import { getApiSessionContext, withSessionCookies } from '@/lib/insforge/route-session';
 
-/** Corrects an active CDT and its opening movement. A renewed one only changes its rate and term. */
+/** Corrects an active CDT and its opening movement. A renewed one only changes its rate, its term and how it pays. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await getApiSessionContext();
   if (!auth.ok) return auth.response;

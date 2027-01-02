@@ -47,7 +47,7 @@ La guía describe el código revisado. Los servicios, permisos efectivos, agenda
 - [Categorías](../app/categories/page.tsx) → [CategoriesManager](../components/finance/categories-manager.tsx) → [categories](../app/api/categories/route.ts) y [edición](../app/api/categories/[id]/route.ts).
 - [Movimientos](../app/transactions/page.tsx) → [TransactionsManager](../components/finance/transactions-manager.tsx) → [transactions](../app/api/transactions/route.ts) y [edición](../app/api/transactions/[id]/route.ts).
 - [Presupuestos](../app/budgets/page.tsx) → [BudgetsManager](../components/finance/budgets-manager.tsx) → [budgets](../app/api/budgets/route.ts) y [edición](../app/api/budgets/[id]/route.ts).
-- [Inversiones](../app/investments/page.tsx) → [InvestmentsManager](../components/finance/investments-manager.tsx) y [formularios](../components/finance/investment-forms.tsx) → [investments](../app/api/investments/route.ts), [edición](../app/api/investments/[id]/route.ts) y [cobro o renovación](../app/api/investments/[id]/close/route.ts).
+- [Inversiones](../app/investments/page.tsx) → [InvestmentsManager](../components/finance/investments-manager.tsx) y [formularios](../components/finance/investment-forms.tsx) → [investments](../app/api/investments/route.ts), [edición](../app/api/investments/[id]/route.ts) y [cobro o renovación](../app/api/investments/[id]/close/route.ts) e [intereses mensuales](../app/api/investments/[id]/payouts/route.ts).
 - [Recurrentes](../app/recurring-expenses/page.tsx) → [RecurringExpensesManager](../components/finance/recurring-expenses-manager.tsx) → [reglas](../app/api/recurring-expenses/route.ts) y [edición](../app/api/recurring-expenses/[id]/route.ts).
 - [Perfil](../app/settings/profile/page.tsx) → [ProfileSettingsForm](../components/finance/profile-settings-form.tsx) → [PATCH /api/user/me](../app/api/user/me/route.ts). El formulario muestra correo y avatar. La edición guarda el nombre visible.
 
@@ -55,7 +55,7 @@ Para añadir una regla de negocio, empieza en [lib/finance](../lib/finance/) y r
 
 ## Modelo de datos
 
-El diagrama incluye las 14 tablas públicas de las migraciones 001 a 013. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
+El diagrama incluye las 14 tablas públicas de las migraciones 001 a 014. De auth.users, administrada por Supabase, solo se muestra id, la columna que usa Monity. El esquema refleja los scripts del repositorio.
 
 Una clave primaria (PK) identifica una fila. Una clave foránea (FK) apunta a otra fila. NULL indica que la columna admite un valor ausente. En Mermaid, || significa uno, o| cero o uno y o{ cero o muchos. El guion bajo en NUMERIC(14_2) representa la coma de NUMERIC(14,2), un número de hasta 14 dígitos con dos decimales.
 
@@ -118,6 +118,7 @@ erDiagram
     CHAR(3) transfer_source_currency "NULL"
     CHAR(3) transfer_destination_currency "NULL"
     UUID investment_id FK "NULL"
+    INTEGER payout_number "NULL"
   }
   budgets {
     UUID id PK
@@ -224,6 +225,7 @@ erDiagram
     UUID renewed_from_id FK "NULL"
     TIMESTAMPTZ created_at
     TIMESTAMPTZ updated_at
+    TEXT payout
   }
   auth_users ||--o| user_profiles : user_id
   auth_users ||--o{ accounts : user_id
@@ -262,7 +264,7 @@ erDiagram
 
 La seguridad por fila (RLS) limita qué registros puede leer o modificar cada identidad. Las políticas comparan auth.uid() con user_id. [006](../insforge/migrations/006_security_remediations.sql) añade is_active_user, restringe cambios de estado y protege escrituras financieras. Las rutas también filtran por usuario y [verifyTransactionReferences](../lib/finance/transaction-references.ts) comprueba cuentas y categorías. Esto importa porque una clave foránea por sí sola solo garantiza que la fila exista. [010](../insforge/migrations/010_security_fixes.sql) repite la comprobación en la base con disparadores, y copia el correo del perfil desde Supabase Auth.
 
-[003](../insforge/migrations/003_recurring_expenses.sql) enlaza reglas, importes y ocurrencias, cada una correspondiente a una fecha de cobro. La ocurrencia también guarda transaction_id. [005](../insforge/migrations/005_recurring_expenses_timezone_currency.sql) añade exchange_rates por par y fecha. [006](../insforge/migrations/006_security_remediations.sql) registra la cuota de análisis en ai_insight_usage. [007](../insforge/migrations/007_finance_multi_currency_transfers.sql) añade preferencias y descartes de avisos por usuario. [008](../insforge/migrations/008_balance_adjustments.sql) admite ajustes sin categoría. [009](../insforge/migrations/009_monthly_movements.sql) añade finance_monthly_movements, una función que solo suma las filas de quien la llama y que no admite solicitudes sin sesión. [013](../insforge/migrations/013_investments.sql) añade investments y transactions.investment_id, que une cada movimiento con su CDT.
+[003](../insforge/migrations/003_recurring_expenses.sql) enlaza reglas, importes y ocurrencias, cada una correspondiente a una fecha de cobro. La ocurrencia también guarda transaction_id. [005](../insforge/migrations/005_recurring_expenses_timezone_currency.sql) añade exchange_rates por par y fecha. [006](../insforge/migrations/006_security_remediations.sql) registra la cuota de análisis en ai_insight_usage. [007](../insforge/migrations/007_finance_multi_currency_transfers.sql) añade preferencias y descartes de avisos por usuario. [008](../insforge/migrations/008_balance_adjustments.sql) admite ajustes sin categoría. [009](../insforge/migrations/009_monthly_movements.sql) añade finance_monthly_movements, una función que solo suma las filas de quien la llama y que no admite solicitudes sin sesión. [013](../insforge/migrations/013_investments.sql) añade investments y transactions.investment_id, que une cada movimiento con su CDT. [014](../insforge/migrations/014_investment_payouts.sql) añade la forma de pago de los intereses y numera los pagos mensuales en payout_number.
 
 ## Acceso y sesiones
 
@@ -353,6 +355,8 @@ Un CDT es un depósito con tasa y plazo fijos. Ejemplo ficticio. Una cuenta tien
 2. [estimateGain](../lib/finance/investments.ts) calcula 20.000 de ganancia estimada, antes de impuestos. Solo se muestra. No entra en el saldo ni en el patrimonio.
 3. Al registrar el cobro de 219.200, collect_investment crea un ajuste de +200.000 y un ingreso de 19.200 en la categoría incluida Investments. Si se recibe menos que el capital, vuelve lo recibido y no hay ingreso.
 4. Si se renueva, renew_investment termina el primer CDT y abre otro con el valor total. Ningún saldo cambia. contributed conserva lo que salió de las cuentas, y toda la ganancia es ingreso cuando se cobra el último.
+
+El CDT también puede pagar los intereses cada mes. payout vale maturity o monthly. En el mensual, estimateMonthlyPayout calcula 1.594,83 por mes, 19.137,96 en total, menos que los 20.000 al vencer porque los intereses pagados no generan más. [record_investment_payout](../insforge/migrations/014_investment_payouts.sql) guarda el valor que confirma la persona como ingreso en la cuenta elegida y el capital sigue en Invertido. Cada pago lleva su número, no puede haber más pagos que meses y undo_investment_payout quita el último. Al vencer, el cobro propone solo el capital. Con pagos registrados no se puede volver a maturity ni acortar el plazo por debajo de ellos.
 
 Cada función cambia el CDT y sus movimientos en una sola operación, con los permisos de la persona. Por eso las [rutas de movimientos](../app/api/transactions/[id]/route.ts) responden TRANSACTION_FROM_INVESTMENT si se intenta editar o eliminar uno de ellos. Un cobro se puede deshacer y una renovación se deshace al eliminar el CDT nuevo. El plazo se guarda en meses y las inversiones no tienen recordatorios.
 
@@ -460,7 +464,7 @@ Google, el correo real, la agenda y la configuración de Supabase requieren las 
 
 ### Migraciones y publicación
 
-1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 013 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes, 009 la suma de movimientos y [010](../insforge/migrations/010_security_fixes.sql) refuerza permisos y referencias. [011](../insforge/migrations/011_privacy.sql) añade aceptaciones, eliminación de cuentas y limpieza de registros técnicos. [012](../insforge/migrations/012_text_limits.sql) limita la longitud de los textos nuevos. [013](../insforge/migrations/013_investments.sql) añade las inversiones y se aplica antes de publicar la versión que las usa, porque el panel y los movimientos leen sus columnas. La versión anterior sigue funcionando después de aplicarla. La aplicación funciona antes y después de aplicar 010 y 012. Sin 011 no se puede eliminar una cuenta y el aviso de IA se muestra cada vez.
+1. Comprueba qué scripts ya se aplicaron en Supabase. En un proyecto nuevo, ejecuta los [SQL](../insforge/migrations/) en orden 001 a 014 mediante el editor SQL. En uno existente aplica solo los pendientes, primero en pruebas. [004](../insforge/migrations/004_transactions_pagination_indexes.sql) añade índices para paginar. 005 añade zonas y monedas, 006 seguridad, 007 transferencias y avisos, 008 ajustes, 009 la suma de movimientos y [010](../insforge/migrations/010_security_fixes.sql) refuerza permisos y referencias. [011](../insforge/migrations/011_privacy.sql) añade aceptaciones, eliminación de cuentas y limpieza de registros técnicos. [012](../insforge/migrations/012_text_limits.sql) limita la longitud de los textos nuevos. [013](../insforge/migrations/013_investments.sql) añade las inversiones y se aplica antes de publicar la versión que las usa, porque el panel y los movimientos leen sus columnas. La versión anterior sigue funcionando después de aplicarla. [014](../insforge/migrations/014_investment_payouts.sql) añade los intereses mensuales y se aplica justo después. La aplicación funciona antes y después de aplicar 010 y 012. Sin 011 no se puede eliminar una cuenta y el aviso de IA se muestra cada vez.
 2. Antes de publicar, revisa la asignación de moneda de presupuestos antiguos en [007](../insforge/migrations/007_finance_multi_currency_transfers.sql). Usa la primera cuenta del usuario o USD. Los ajustes requieren 008. Los scripts de package.json carecen de una fase automática de migración.
 3. Si GitHub está conectado a Vercel, revisa la rama de producción y las variables por entorno en el proyecto. Un cambio enviado a una rama de trabajo puede generar una vista previa. Tras las pruebas y la migración compatible, integra el cambio en la rama configurada para producción. Vercel compila y publica según esa configuración.
 4. La publicación manual requiere la herramienta de línea de comandos de Vercel, autenticación y proyecto vinculado. El siguiente comando publica en producción. Comprueba antes el proyecto de destino. La conexión con GitHub, la rama, las variables y el estado de la base publicada dependen de la configuración externa.

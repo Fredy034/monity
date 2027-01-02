@@ -1,5 +1,8 @@
 export type InvestmentStatus = 'active' | 'collected' | 'renewed';
 
+/** When the interest is paid. */
+export type InvestmentPayout = 'maturity' | 'monthly';
+
 export type Investment = {
   id: string;
   account_id: string;
@@ -14,6 +17,10 @@ export type Investment = {
   term_months: number;
   maturity_date: string;
   is_deducted: boolean;
+  payout: InvestmentPayout;
+  /** Monthly payments already received. */
+  payouts_count: number;
+  payouts_total: number;
   status: InvestmentStatus;
   final_amount: number | null;
   closed_on: string | null;
@@ -26,6 +33,20 @@ const utc = (date: string) => new Date(`${date}T00:00:00.000Z`).getTime();
 /** Gain of a whole term at an effective annual rate, before taxes. */
 export function estimateGain(principal: number, annualRate: number, termMonths: number) {
   return Number((principal * ((1 + annualRate / 100) ** (termMonths / 12) - 1)).toFixed(2));
+}
+
+/** Interest of one month at an effective annual rate, before taxes. */
+export function estimateMonthlyPayout(principal: number, annualRate: number) {
+  return estimateGain(principal, annualRate, 1);
+}
+
+/** What a CDT still has to pay, before taxes. Interest paid every month does not earn more interest. */
+export function estimatePendingGain(
+  item: Pick<Investment, 'principal' | 'annual_rate' | 'term_months' | 'payout'> & { payouts_count?: number },
+) {
+  if (item.payout === 'maturity') return estimateGain(item.principal, item.annual_rate, item.term_months);
+  const pending = item.term_months - (item.payouts_count ?? 0);
+  return Number((estimateMonthlyPayout(item.principal, item.annual_rate) * pending).toFixed(2));
 }
 
 /** Same day some months later, or the last day of a shorter month, as PostgreSQL does. */
@@ -47,24 +68,30 @@ export function termProgress(startDate: string, maturityDate: string, today: str
 
 /** What is invested now, by currency. Money that has returned to an account no longer counts. */
 export function investedByCurrency(
-  investments: Array<Pick<Investment, 'status' | 'currency' | 'principal' | 'annual_rate' | 'term_months'>>,
+  investments: Array<
+    Pick<Investment, 'status' | 'currency' | 'principal' | 'annual_rate' | 'term_months' | 'payout'> & {
+      payouts_count?: number;
+    }
+  >,
 ) {
   const totals = new Map<string, { invested: number; gain: number }>();
   for (const item of investments) {
     if (item.status !== 'active') continue;
     const total = totals.get(item.currency) ?? { invested: 0, gain: 0 };
     total.invested = Number((total.invested + item.principal).toFixed(2));
-    total.gain = Number((total.gain + estimateGain(item.principal, item.annual_rate, item.term_months)).toFixed(2));
+    total.gain = Number((total.gain + estimatePendingGain(item)).toFixed(2));
     totals.set(item.currency, total);
   }
   return totals;
 }
 
-/** The functions of migration 013 answer with these codes. Anything else is a failure of the server. */
+/** The functions of migrations 013 and 014 answer with these codes. Anything else is a failure of the server. */
 const RULES: Record<string, { status: number; message: string }> = {
   INVESTMENT_NOT_FOUND: { status: 404, message: 'Investment not found.' },
   INVESTMENT_STATUS_CHANGED: { status: 409, message: 'The investment is no longer in the expected state.' },
   INVESTMENT_RENEWED: { status: 409, message: 'Delete the investment that renewed this one first.' },
+  INVESTMENT_HAS_PAYOUTS: { status: 409, message: 'The recorded monthly payments do not allow this change.' },
+  INVESTMENT_NO_PAYOUT_DUE: { status: 409, message: 'The investment has no monthly payment left.' },
   INVALID_CLOSING_DATE: { status: 400, message: 'The closing date is before the start date.' },
   INVALID_ACCOUNT: { status: 400, message: 'The selected account is not available.' },
 };
