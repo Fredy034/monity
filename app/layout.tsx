@@ -5,6 +5,7 @@ import { getRequestLocale, getServerTranslator } from '@/lib/i18n/server';
 import { ThemeProvider } from '@/lib/theme/theme-provider';
 import { THEME_SCRIPT } from '@/lib/theme/theme-script';
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 
@@ -38,6 +39,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const locale = await getRequestLocale();
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
 
   return (
     <html
@@ -46,7 +48,8 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* The browser hides the nonce from the page, so React would see a difference. */}
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className='flex min-h-full flex-col bg-canvas text-content'>
         <ThemeProvider>
