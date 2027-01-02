@@ -4,7 +4,8 @@ import type { RecurringFrequency } from './validation';
 const DEFAULT_TIME_ZONE = 'UTC';
 const DEFAULT_CURRENCY = 'USD';
 const FX_PROVIDER = 'frankfurter';
-const FX_API_BASE_URL = process.env.FX_RATE_API_URL ?? 'https://api.frankfurter.app';
+const FX_TIMEOUT_MS = 5000;
+const FX_API_BASE_URL = process.env.FX_RATE_API_URL ?? 'https://api.frankfurter.dev';
 
 type ServerInsForgeClient = ReturnType<typeof createServerInsForgeClient>;
 
@@ -27,10 +28,7 @@ type ExchangePair = {
   quoteCurrency: string;
 };
 
-type FxApiResponse = {
-  date?: string;
-  rates?: Record<string, number>;
-};
+type FxRate = { date?: string; base?: string; quote?: string; rate?: number };
 
 const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
@@ -138,91 +136,80 @@ export function nextRecurringChargeDate(startDate: string, referenceDate: string
   return candidate;
 }
 
-async function fetchLatestRates(baseCurrency: string, quoteCurrencies: string[]) {
-  const base = normalizeCurrency(baseCurrency);
-  const quotes = [
-    ...new Set(quoteCurrencies.map((value) => normalizeCurrency(value)).filter((value) => value !== base)),
-  ];
+async function fetchRate({ baseCurrency, quoteCurrency }: ExchangePair) {
+  const url = new URL('/v2/rates', FX_API_BASE_URL);
+  url.searchParams.set('base', baseCurrency);
+  url.searchParams.set('quotes', quoteCurrency);
 
-  if (quotes.length === 0) {
-    return { rateDate: todayDateOnly('UTC'), rates: {} as Record<string, number> };
-  }
-
-  const url = new URL('/latest', FX_API_BASE_URL);
-  url.searchParams.set('from', base);
-  url.searchParams.set('to', quotes.join(','));
-
-  const response = await fetch(url.toString(), {
+  const response = await fetch(url, {
     cache: 'no-store',
-    headers: {
-      Accept: 'application/json',
-    },
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(FX_TIMEOUT_MS),
   });
+  const rows = response.ok ? ((await response.json()) as FxRate[]) : [];
+  const row = Array.isArray(rows) ? rows.find((item) => item.quote === quoteCurrency) : undefined;
 
-  if (!response.ok) {
-    throw new Error(`Could not fetch exchange rates for ${base}.`);
+  if (!row || typeof row.rate !== 'number' || !Number.isFinite(row.rate) || row.rate <= 0) {
+    throw new Error(`Missing exchange rate for ${baseCurrency} to ${quoteCurrency}.`);
   }
 
-  const payload = (await response.json()) as FxApiResponse;
-  const rates = payload.rates ?? {};
-  const missingQuotes = quotes.filter((quote) => typeof rates[quote] !== 'number' || !Number.isFinite(rates[quote]));
-
-  if (missingQuotes.length > 0) {
-    throw new Error(`Missing exchange rates for ${base} to ${missingQuotes.join(', ')}.`);
-  }
-
-  return {
-    rateDate: payload.date ?? todayDateOnly('UTC'),
-    rates,
-  };
+  return { rate: row.rate, rateDate: row.date ?? todayDateOnly('UTC') };
 }
 
-export async function ensureExchangeRatesAvailable(pairs: ExchangePair[]) {
-  const grouped = new Map<string, Set<string>>();
-
+/** Stores today's rate of each pair. A pair that fails does not stop the others. */
+export async function syncExchangeRates(pairs: ExchangePair[]) {
+  const unique = new Map<string, ExchangePair>();
   for (const pair of pairs) {
     const baseCurrency = normalizeCurrency(pair.baseCurrency);
     const quoteCurrency = normalizeCurrency(pair.quoteCurrency);
-
-    if (baseCurrency === quoteCurrency) continue;
-
-    const quotes = grouped.get(baseCurrency) ?? new Set<string>();
-    quotes.add(quoteCurrency);
-    grouped.set(baseCurrency, quotes);
+    if (baseCurrency !== quoteCurrency) unique.set(`${baseCurrency}:${quoteCurrency}`, { baseCurrency, quoteCurrency });
   }
 
-  if (grouped.size === 0) {
-    return { error: null };
-  }
-
-  try {
-    for (const [baseCurrency, quoteCurrencies] of grouped) {
-      const { rateDate, rates } = await fetchLatestRates(baseCurrency, [...quoteCurrencies]);
-      const rows = Object.entries(rates).map(([quoteCurrency, rate]) => ({
-        base_currency: baseCurrency,
-        quote_currency: normalizeCurrency(quoteCurrency),
-        rate,
-        rate_date: rateDate,
-        provider: FX_PROVIDER,
-      }));
-
-      if (rows.length === 0) continue;
-
-      const { error } = await createAdminInsForgeClient().database.from('exchange_rates').upsert(rows, {
-        onConflict: 'base_currency,quote_currency,rate_date',
-      });
-
-      if (error) {
-        return { error: new Error(error.message) };
+  const failed: ExchangePair[] = [];
+  await Promise.all(
+    [...unique.values()].map(async (pair) => {
+      try {
+        const { rate, rateDate } = await fetchRate(pair);
+        const { error } = await createAdminInsForgeClient().database.from('exchange_rates').upsert(
+          [
+            {
+              base_currency: pair.baseCurrency,
+              quote_currency: pair.quoteCurrency,
+              rate,
+              rate_date: rateDate,
+              provider: FX_PROVIDER,
+            },
+          ],
+          { onConflict: 'base_currency,quote_currency,rate_date' },
+        );
+        if (error) throw new Error(error.message);
+      } catch {
+        failed.push(pair);
       }
-    }
+    }),
+  );
+  return { failed };
+}
 
-    return { error: null };
-  } catch (error) {
-    return {
-      error: error instanceof Error ? error : new Error('Could not synchronize exchange rates for recurring expenses.'),
-    };
+/** For a change that needs the rate right now, such as creating an expense in another currency. */
+export async function ensureExchangeRatesAvailable(pairs: ExchangePair[]) {
+  const { failed } = await syncExchangeRates(pairs);
+  return { error: failed.length > 0 ? new Error('The exchange rate is not available.') : null };
+}
+
+/** Failed pairs without any earlier rate: their charges wait until one exists. */
+async function findPairsWithoutRate(pairs: ExchangePair[]) {
+  const missing = new Set<string>();
+  for (const pair of pairs) {
+    const { data, error } = await createAdminInsForgeClient()
+      .database.from('exchange_rates')
+      .select('rate_date')
+      .eq('base_currency', pair.baseCurrency)
+      .eq('quote_currency', pair.quoteCurrency)
+      .limit(1);
+    if (!error && data?.length === 0) missing.add(`${pair.baseCurrency}:${pair.quoteCurrency}`);
   }
+  return missing;
 }
 
 async function syncRecurringExchangeRates(client: ServerInsForgeClient, options: { userId?: string } = {}) {
@@ -233,12 +220,12 @@ async function syncRecurringExchangeRates(client: ServerInsForgeClient, options:
 
   const { data: recurringRows, error: recurringError } = await recurringQuery;
   if (recurringError) {
-    return { error: new Error(recurringError.message) };
+    return { error: new Error(recurringError.message), failed: [], pendingAccounts: [] };
   }
 
   const accountIds = [...new Set((recurringRows ?? []).map((row) => row.account_id).filter(Boolean))];
   if (accountIds.length === 0) {
-    return { error: null };
+    return { error: null, failed: [], pendingAccounts: [] };
   }
 
   const { data: accountRows, error: accountError } = await client.database
@@ -247,11 +234,11 @@ async function syncRecurringExchangeRates(client: ServerInsForgeClient, options:
     .in('id', accountIds);
 
   if (accountError) {
-    return { error: new Error(accountError.message) };
+    return { error: new Error(accountError.message), failed: [], pendingAccounts: [] };
   }
 
   const accountCurrencyById = new Map((accountRows ?? []).map((row) => [row.id, normalizeCurrency(row.currency)]));
-  const pairs: ExchangePair[] = [];
+  const pairs: (ExchangePair & { accountId: string })[] = [];
 
   for (const row of recurringRows ?? []) {
     const quoteCurrency = accountCurrencyById.get(row.account_id);
@@ -260,10 +247,15 @@ async function syncRecurringExchangeRates(client: ServerInsForgeClient, options:
     pairs.push({
       baseCurrency: normalizeCurrency(row.currency),
       quoteCurrency,
+      accountId: row.account_id,
     });
   }
 
-  return ensureExchangeRatesAvailable(pairs);
+  // Without a new rate, the database uses the last one it has, or leaves the charge pending.
+  const { failed } = await syncExchangeRates(pairs);
+  const missing = failed.length > 0 ? await findPairsWithoutRate(failed) : new Set<string>();
+  const pendingAccounts = pairs.filter((pair) => missing.has(`${pair.baseCurrency}:${pair.quoteCurrency}`));
+  return { error: null, failed, pendingAccounts };
 }
 
 export async function applyRecurringForUser(
@@ -273,7 +265,7 @@ export async function applyRecurringForUser(
 ) {
   const sync = await syncRecurringExchangeRates(client, { userId });
   if (sync.error) {
-    return { error: sync.error };
+    return { error: sync.error, pendingAccounts: [] };
   }
 
   const { error } = await client.database.rpc('apply_due_recurring_expenses', {
@@ -281,7 +273,7 @@ export async function applyRecurringForUser(
     p_execution_time: executionTime,
   });
 
-  return { error };
+  return { error, pendingAccounts: sync.pendingAccounts };
 }
 
 export async function applyRecurringForAllUsers(
@@ -290,12 +282,12 @@ export async function applyRecurringForAllUsers(
 ) {
   const sync = await syncRecurringExchangeRates(client);
   if (sync.error) {
-    return { data: null, error: sync.error };
+    return { data: null, error: sync.error, failedRates: 0 };
   }
 
   const { data, error } = await client.database.rpc('apply_due_recurring_expenses_for_all', {
     p_execution_time: executionTime,
   });
 
-  return { data, error };
+  return { data, error, failedRates: sync.failed.length };
 }

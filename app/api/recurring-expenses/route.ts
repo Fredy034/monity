@@ -121,6 +121,12 @@ export async function GET() {
       ...item,
       current_amount: currentAmountRow ? Number(currentAmountRow.amount) : null,
       next_charge_date: item.is_active ? nextRecurringChargeDate(item.start_date, referenceDate, item.frequency) : null,
+      // Its charges wait until there is an exchange rate to the currency of the account.
+      rate_unavailable:
+        item.is_active &&
+        generation.pendingAccounts.some(
+          (pair) => pair.accountId === item.account_id && pair.baseCurrency === item.currency,
+        ),
       last_generated_date: lastOccurrence?.scheduled_date ?? null,
       amount_history: history.map((entry) => ({
         amount: Number(entry.amount),

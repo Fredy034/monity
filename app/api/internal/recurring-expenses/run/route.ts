@@ -32,18 +32,26 @@ export async function POST(request: Request) {
   }
   const executionTime = currentExecutionTime();
 
-  const { data, error } = await applyRecurringForAllUsers(client, executionTime);
+  const { data, error, failedRates } = await applyRecurringForAllUsers(client, executionTime);
 
   if (error) {
     return jsonError(500, 'RECURRING_JOB_FAILED', error.message);
   }
 
-  const processedUsers = Array.isArray(data) && data[0]?.processed_users ? Number(data[0].processed_users) : 0;
+  const result = Array.isArray(data) ? data[0] : null;
+  const processedUsers = Number(result?.processed_users ?? 0);
+  // Absent until migration 010 is applied.
+  const failedUsers = Number(result?.failed_users ?? 0);
+  if (failedUsers > 0 || failedRates > 0) {
+    console.error('Recurring job finished with failures:', { failedUsers, failedRates });
+  }
 
   return NextResponse.json({
     data: {
       execution_time: executionTime,
       processed_users: processedUsers,
+      failed_users: failedUsers,
+      failed_rates: failedRates,
     },
   });
 }

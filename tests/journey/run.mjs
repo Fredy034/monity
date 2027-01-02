@@ -9,10 +9,12 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const name = `monity-journey-${process.pid}`;
 const containers = ['db', 'auth', 'rest'].map((service) => `${name}-${service}`);
 const [db, authService, rest] = containers;
-const [appPort, gatewayPort, authPort, restPort] = [3310, 3311, 3312, 3313];
+const [appPort, gatewayPort, authPort, restPort, ratesPort] = [3310, 3311, 3312, 3313, 3314];
+const cronSecret = randomBytes(16).toString('hex');
 const jwtSecret = randomBytes(32).toString('hex');
 let app;
 let gateway;
+let rates;
 
 const docker = (args, input) =>
   execFileSync('docker', args, { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] });
@@ -60,8 +62,22 @@ function startGateway() {
   return new Promise((resolve) => gateway.listen(gatewayPort, '127.0.0.1', resolve));
 }
 
+/** Exchange rates like Frankfurter v2, where only EUR and USD have one. */
+function startRates() {
+  rates = http.createServer((request, response) => {
+    const query = new URL(request.url, 'http://localhost').searchParams;
+    const [base, quote] = [query.get('base'), query.get('quotes')];
+    const known = [base, quote].every((currency) => ['EUR', 'USD'].includes(currency));
+    response.writeHead(known ? 200 : 422, { 'Content-Type': 'application/json' });
+    const date = new Date().toISOString().slice(0, 10);
+    response.end(JSON.stringify(known ? [{ date, base, quote, rate: 2 }] : { message: 'invalid currency' }));
+  });
+  return new Promise((resolve) => rates.listen(ratesPort, '127.0.0.1', resolve));
+}
+
 function cleanUp() {
   app?.kill();
+  rates?.close();
   gateway?.close();
   gateway?.closeAllConnections();
   spawnSync('docker', ['rm', '-f', ...containers], { stdio: 'ignore' });
@@ -114,6 +130,7 @@ async function main() {
   ]);
   await waitFor('PostgREST', answers(`http://127.0.0.1:${restPort}/`));
   await startGateway();
+  await startRates();
 
   // These values win over .env.local, so the build cannot reach the real project.
   const environment = {
@@ -124,6 +141,8 @@ async function main() {
     NEXT_PUBLIC_APP_URL: `http://localhost:${appPort}`,
     APP_URL: `http://localhost:${appPort}`,
     OPENROUTER_API_KEY: '',
+    FX_RATE_API_URL: `http://127.0.0.1:${ratesPort}`,
+    CRON_SECRET: cronSecret,
   };
   const next = fileURLToPath(new URL('../../node_modules/next/dist/bin/next', import.meta.url));
   execFileSync(process.execPath, [next, 'build'], { cwd: root, env: environment, stdio: 'inherit' });
@@ -137,6 +156,7 @@ async function main() {
       JOURNEY_APP_URL: `http://localhost:${appPort}`,
       JOURNEY_SUPABASE_URL: `http://localhost:${gatewayPort}`,
       JOURNEY_DB_CONTAINER: db,
+      JOURNEY_CRON_SECRET: cronSecret,
     },
     stdio: 'inherit',
   });

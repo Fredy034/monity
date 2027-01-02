@@ -297,7 +297,7 @@ OPENROUTER_CHAT_MODEL=openai/gpt-4o
 
 Set APP_URL to the production origin in Vercel. Configure Google in Supabase Auth and allow the app callback at /api/auth/oauth/google/callback. For email verification, use an SMTP provider and include {{ .Token }} in the signup email template.
 
-The app resolves its origin in order from `APP_URL`, `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`. Use `RECURRING_CRON_TOKEN` as a fallback if `CRON_SECRET` is absent. The optional `FX_RATE_API_URL` defaults to `https://api.frankfurter.app`. OpenRouter is optional and defaults to `openai/gpt-4o` when `OPENROUTER_CHAT_MODEL` is unset. Next.js sets `NODE_ENV` and production cookies require HTTPS.
+The app resolves its origin in order from `APP_URL`, `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`. Use `RECURRING_CRON_TOKEN` as a fallback if `CRON_SECRET` is absent. The optional `FX_RATE_API_URL` defaults to `https://api.frankfurter.dev` and must serve `/v2/rates` like Frankfurter v2. OpenRouter is optional and defaults to `openai/gpt-4o` when `OPENROUTER_CHAT_MODEL` is unset. Next.js sets `NODE_ENV` and production cookies require HTTPS.
 
 Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_KEY server-only.
 
@@ -305,7 +305,7 @@ Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_K
 
 1. Install Node.js 24 and pnpm.
 2. Configure `.env.local`.
-3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–009 in order for a fresh database, or only pending scripts for an existing project.
+3. Apply SQL migrations in `insforge/migrations/` to Supabase Postgres using the SQL editor. Apply 001–010 in order for a fresh database, or only pending scripts for an existing project.
 4. Install dependencies and start the app. Run the tests and lint in a separate terminal while the development server is running.
 
 <!-- commands:local -->
@@ -421,7 +421,7 @@ Creates and configures recurring-expense support:
 - recurring generation function and supporting constraints/indexes
 - RLS policies for recurring entities
 
-### Migrations 004–009
+### Migrations 004–010
 
 - 004 adds transaction pagination indexes.
 - 005 adds time zones, currency conversion and `exchange_rates`.
@@ -429,6 +429,7 @@ Creates and configures recurring-expense support:
 - 007 adds currency-specific budgets, transfers, recurring schedules and reminder tables.
 - 008 allows signed balance adjustments with a reason.
 - 009 adds `finance_monthly_movements()`, which returns the caller's transactions added up by month, account, category and type.
+- 010 restricts who can generate recurring expenses, checks that referenced rows belong to the same user, copies the profile email from Supabase Auth and isolates failures in the daily job.
 
 ## API Reference
 
@@ -461,7 +462,7 @@ All finance/profile endpoints require an authenticated session cookie.
 
 - `GET /api/accounts`
 - `POST /api/accounts`
-- `PATCH /api/accounts/:id`
+- `PATCH /api/accounts/:id` (the currency must match the saved one, otherwise `409 ACCOUNT_CURRENCY_LOCKED`)
 - `DELETE /api/accounts/:id`
 
 Account payload:
@@ -590,7 +591,7 @@ Recurring payload (create):
 ### Reminders and scheduling
 
 - `GET /api/reminders`, `GET /api/reminders/settings`, `PUT /api/reminders/settings` and `POST /api/reminders/:id/dismiss`
-- `GET` or `POST /api/internal/recurring-expenses/run` requires the cron token via Bearer authorization or `x-cron-token`.
+- `GET` or `POST /api/internal/recurring-expenses/run` requires the cron token via Bearer authorization or `x-cron-token`. It returns `processed_users`, `failed_users` and `failed_rates`.
 
 ### Dashboard
 
@@ -644,7 +645,7 @@ Core request parsing lives in `lib/finance/validation.ts`:
 
 ## Notes
 
-- `next.config.ts` permits remote images from GitHub and Google avatar hosts.
+- `next.config.ts` permits remote images from the Google avatar host.
 - TypeScript path alias `@/*` maps to project root.
 - `strict` mode is enabled in `tsconfig.json`.
 

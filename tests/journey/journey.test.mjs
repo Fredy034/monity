@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 
-const { JOURNEY_APP_URL, JOURNEY_SUPABASE_URL, JOURNEY_DB_CONTAINER } = process.env;
+const { JOURNEY_APP_URL, JOURNEY_SUPABASE_URL, JOURNEY_DB_CONTAINER, JOURNEY_CRON_SECRET } = process.env;
 assert.ok(JOURNEY_APP_URL, 'Start this test with pnpm test:journey.');
 
 const PASSWORD = 'Journey-1234567';
@@ -55,7 +55,8 @@ async function signUp(email) {
 }
 
 function sql(text) {
-  execFileSync('docker', ['exec', JOURNEY_DB_CONTAINER, 'psql', '-q', '-U', 'postgres', '-d', 'postgres', '-c', text]);
+  const command = ['exec', JOURNEY_DB_CONTAINER, 'psql', '-qtA', '-U', 'postgres', '-d', 'postgres', '-c', text];
+  return execFileSync('docker', command, { encoding: 'utf8' }).trim();
 }
 
 test('from sign-up to a correct balance', async (t) => {
@@ -109,6 +110,74 @@ test('from sign-up to a correct balance', async (t) => {
     assert.equal(forged.status, 403);
     const anonymous = await fetch(`${JOURNEY_SUPABASE_URL}/rest/v1/rpc/finance_monthly_movements`, { method: 'POST' });
     assert.equal(anonymous.status, 401);
+  });
+
+  await t.test('the database refuses references to the data of someone else', async () => {
+    const own = (await luz.api('/accounts', 'POST', { name: 'Propia', type: 'bank', currency: 'EUR', initialBalance: 0 })).data;
+    const base = { user_id: luz.userId, amount: 1, transaction_date: today, description: 'Ficticio' };
+    const transfer = { ...base, type: 'transfer', account_id: own.id, transfer_account_id: account.id, transfer_amount: 1 };
+    assert.equal((await luz.supabase('/transactions', 'POST', transfer)).status, 403);
+
+    const category = (await ana.api('/categories')).data.find((item) => item.type === 'expense').id;
+    const rule = { name: 'Gimnasio', amount: 10, currency: 'EUR', accountId: account.id, categoryId: category, startDate: '2030-01-01', frequency: 'monthly', timeZone: 'UTC', isActive: true };
+    const recurring = await ana.api('/recurring-expenses', 'POST', rule);
+    assert.equal(recurring.status, 201, JSON.stringify(recurring));
+    const amount = { user_id: luz.userId, recurring_expense_id: recurring.data.id, amount: 999, effective_from: today };
+    assert.equal((await luz.supabase('/recurring_expense_amounts', 'POST', amount)).status, 403);
+
+    // Nor charge it ahead of time, with or without a session.
+    const call = { p_user_id: ana.userId, p_execution_time: '2031-01-01T00:00:00Z' };
+    const anonymous = await fetch(`${JOURNEY_SUPABASE_URL}/rest/v1/rpc/apply_due_recurring_expenses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(call),
+    });
+    assert.equal(anonymous.status, 401);
+    const early = await ana.supabase('/rpc/apply_due_recurring_expenses', 'POST', call);
+    assert.deepEqual(early, { status: 200, data: [{ created_occurrences: 0, created_transactions: 0 }] });
+    assert.equal((await ana.api(`/recurring-expenses/${recurring.data.id}`, 'DELETE')).status, 200);
+  });
+
+  await t.test('a profile cannot take the email of someone else', async () => {
+    await luz.supabase(`/user_profiles?user_id=eq.${luz.userId}`, 'PATCH', { email: 'eva@example.com' });
+    assert.equal(sql(`SELECT email FROM public.user_profiles WHERE user_id = '${luz.userId}'`), 'luz@example.com');
+    await signUp('eva@example.com');
+  });
+
+  await t.test('one person without an exchange rate does not stop the daily job', async () => {
+    const [eur, usd] = await Promise.all(
+      ['EUR', 'USD'].map((currency) => luz.api('/accounts', 'POST', { name: currency, type: 'bank', currency, initialBalance: 0 })),
+    );
+    const change = await luz.api(`/accounts/${eur.data.id}`, 'PATCH', { name: 'EUR', type: 'bank', currency: 'XTS', initialBalance: 0, isActive: true });
+    assert.equal(change.error, 'ACCOUNT_CURRENCY_LOCKED');
+
+    const category = (await luz.api('/categories')).data.find((item) => item.type === 'expense').id;
+    const rule = { name: 'Nube', amount: 10, currency: 'EUR', categoryId: category, startDate: today, frequency: 'monthly', timeZone: 'UTC', isActive: true };
+    for (const account of [eur, usd]) {
+      const saved = await luz.api('/recurring-expenses', 'POST', { ...rule, accountId: account.data.id });
+      assert.equal(saved.status, 201, JSON.stringify(saved));
+    }
+    sql(`UPDATE public.accounts SET currency = 'XTS' WHERE id = '${eur.data.id}'`);
+    sql(`UPDATE public.recurring_expenses SET timezone = 'UTC' WHERE user_id = '${luz.userId}'`);
+    assert.throws(() => sql(`UPDATE public.recurring_expenses SET timezone = 'Nope/Nope' WHERE user_id = '${luz.userId}'`));
+
+    const runJob = async () => {
+      const response = await fetch(`${JOURNEY_APP_URL}/api/internal/recurring-expenses/run`, {
+        headers: { Authorization: `Bearer ${JOURNEY_CRON_SECRET}` },
+      });
+      return { status: response.status, ...(await response.json()).data };
+    };
+    const run = await runJob();
+    assert.deepEqual([run.status, run.failed_users, run.failed_rates], [200, 0, 1]);
+    const flags = (await luz.api('/recurring-expenses')).data.map((item) => [item.account_id === eur.data.id, item.rate_unavailable]);
+    assert.deepEqual(flags.sort(), [[false, false], [true, true]]);
+
+    // Data from before the checks: the person fails and the rest continue.
+    sql(`ALTER TABLE public.recurring_expenses DISABLE TRIGGER USER;
+         UPDATE public.recurring_expenses SET timezone = 'Nope/Nope' WHERE user_id = '${luz.userId}';
+         ALTER TABLE public.recurring_expenses ENABLE TRIGGER USER;`);
+    const partial = await runJob();
+    assert.deepEqual([partial.status, partial.failed_users], [200, 1]);
   });
 
   await t.test('an account with history is archived instead of deleted', async () => {

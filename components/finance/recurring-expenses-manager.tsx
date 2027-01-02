@@ -75,6 +75,7 @@ type RecurringExpense = {
   frequency: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly';
   start_date: string;
   is_active: boolean;
+  rate_unavailable?: boolean;
   timezone: string;
   current_amount: number | null;
   next_charge_date: string | null;
@@ -480,6 +481,8 @@ export function RecurringExpensesManager() {
                   </p>
                 </div>
               </div>
+
+              {item.rate_unavailable && <p className='text-sm text-warning'>{t('recurring.rateUnavailable')}</p>}
 
               <div className='flex flex-wrap gap-2'>
                 <button type='button' className={financeUi.secondaryButton} onClick={() => beginEdit(item)}>
