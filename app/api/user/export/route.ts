@@ -44,7 +44,7 @@ export async function GET() {
       for (const column of order) query = query.order(column);
       const { data: page, error } = await query.range(from, from + PAGE_SIZE - 1);
       // user_acceptances does not exist until migration 011 is applied.
-      if (error?.code === 'PGRST205') break;
+      if (error?.code === 'PGRST205' || error?.code === '42P01') break;
       if (error) return jsonError(500, 'EXPORT_FAILED', 'Could not prepare the download.');
       rows.push(...page);
       if (page.length < PAGE_SIZE) break;
