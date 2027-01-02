@@ -317,10 +317,13 @@ CRON_SECRET=replace-with-random-token
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 OPENROUTER_API_KEY=your-server-only-openrouter-key
 OPENROUTER_CHAT_MODEL=openai/gpt-4o
-# Leave them empty until the legal texts are reviewed. With the four values, Monity shows them and asks for acceptance.
+# Leave them empty until the legal texts are reviewed. With all of them set, Monity shows them and asks for acceptance.
 LEGAL_VERSION=
+LEGAL_EFFECTIVE_DATE=
 LEGAL_CONTROLLER=
+LEGAL_LOCATION=
 LEGAL_CONTACT_EMAIL=
+LEGAL_PHONE=
 LEGAL_DATA_REGIONS=
 # Optional. Protects the sign-up with Cloudflare Turnstile. Set both or none.
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=
@@ -333,7 +336,7 @@ Set APP_URL to the production origin in Vercel. Configure Google in Supabase Aut
 
 The app resolves its origin in order from `APP_URL`, `NEXT_PUBLIC_APP_URL`, then `http://localhost:3000`. Use `RECURRING_CRON_TOKEN` as a fallback if `CRON_SECRET` is absent. The optional `FX_RATE_API_URL` defaults to `https://api.frankfurter.dev` and must serve `/v2/rates` like Frankfurter v2. OpenRouter is optional and defaults to `openai/gpt-4o` when `OPENROUTER_CHAT_MODEL` is unset. Next.js sets `NODE_ENV` and production cookies require HTTPS.
 
-The legal texts in `lib/legal/documents.ts` are **drafts** that need professional review. They stay hidden until `LEGAL_VERSION`, `LEGAL_CONTROLLER`, `LEGAL_CONTACT_EMAIL` and `LEGAL_DATA_REGIONS` have a value. Apply migration 011 first. From then on, sign-up requires acceptance, and everyone else accepts on their next visit. Change `LEGAL_VERSION` to ask again.
+The legal texts in `lib/legal/documents.ts` are **drafts** that need professional review. They stay hidden until the seven `LEGAL_` variables have a value. `LEGAL_EFFECTIVE_DATE` uses the format `2027-01-31`, and `LEGAL_LOCATION` is the city and department of the person responsible. Apply migration 011 first. From then on, sign-up requires acceptance, and everyone else accepts on their next visit. Change `LEGAL_VERSION` to ask again.
 
 Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_KEY server-only.
 

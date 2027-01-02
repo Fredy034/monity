@@ -343,7 +343,7 @@ El primer análisis muestra un aviso, porque los totales salen hacia OpenRouter.
 
 En [Perfil](../components/finance/privacy-controls.tsx) cada persona puede [descargar todos sus datos](../app/api/user/export/route.ts) o [eliminar su cuenta](../app/api/user/me/route.ts). Eliminarla escribe el correo como confirmación, borra todo en una sola operación y no se puede deshacer.
 
-La [política y los términos](../lib/legal/documents.ts) son borradores que necesitan revisión profesional. Permanecen ocultos hasta que [cuatro variables](../lib/legal/config.ts) tengan valor: LEGAL_VERSION, LEGAL_CONTROLLER, LEGAL_CONTACT_EMAIL y LEGAL_DATA_REGIONS. Aplica antes la migración 011. Desde entonces el registro exige aceptarlos y quien ya tenía cuenta los acepta en su siguiente visita. Cambia LEGAL_VERSION para pedir la aceptación de nuevo.
+La [política y los términos](../lib/legal/documents.ts) son borradores que necesitan revisión profesional. Permanecen ocultos hasta que [siete variables](../lib/legal/config.ts) tengan valor: LEGAL_VERSION, LEGAL_EFFECTIVE_DATE (con formato 2027-01-31), LEGAL_CONTROLLER, LEGAL_LOCATION (ciudad y departamento), LEGAL_CONTACT_EMAIL, LEGAL_PHONE y LEGAL_DATA_REGIONS. Aplica antes la migración 011. Desde entonces el registro exige aceptarlos y quien ya tenía cuenta los acepta en su siguiente visita. Cambia LEGAL_VERSION para pedir la aceptación de nuevo.
 
 La tarea diaria borra el conteo de análisis con más de 30 días y los recordatorios descartados hace más de 13 meses. No borra cuentas inactivas.
 

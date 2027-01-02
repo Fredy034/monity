@@ -9,7 +9,10 @@ export type LegalDocument = { title: string; sections: Array<{ heading: string; 
 export type LegalDocumentName = 'privacy' | 'terms';
 
 export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, config: LegalConfig): LegalDocument {
-  const { controller, contactEmail, dataRegions } = config;
+  const { controller, location, contactEmail, phone, dataRegions } = config;
+  const effectiveDate = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
+    new Date(config.effectiveDate),
+  );
 
   const captcha = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
     ? {
@@ -26,7 +29,8 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
           {
             heading: 'Quién es responsable',
             paragraphs: [
-              `${controller} es responsable del tratamiento de los datos que guardas en Monity. Puedes escribir a ${contactEmail} para cualquier consulta, solicitud o reclamo.`,
+              `${controller} es responsable del tratamiento de los datos que guardas en Monity y atiende directamente las consultas, solicitudes y reclamos.`,
+              `Domicilio: ${location}, Colombia. Correo: ${contactEmail}. Teléfono: ${phone}.`,
             ],
           },
           {
@@ -82,10 +86,17 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
             ],
           },
           {
-            heading: 'Seguridad, edad y cambios',
+            heading: 'Seguridad y edad',
             paragraphs: [
               'La conexión va cifrada y las reglas de la base impiden que una cuenta lea los datos de otra. Ningún sistema es infalible: si un incidente te afecta, se te informará y se avisará a la autoridad cuando corresponda.',
-              'Monity es para mayores de 18 años. Si esta política cambia de forma importante, se te pedirá aceptarla de nuevo antes de seguir.',
+              'Monity es para mayores de 18 años.',
+            ],
+          },
+          {
+            heading: 'Vigencia y cambios',
+            paragraphs: [
+              `Esta política rige desde el ${effectiveDate}. La base de datos se conserva mientras Monity esté en funcionamiento, y los datos de cada persona, mientras exista su cuenta.`,
+              'Si esta política cambia de forma importante, se te pedirá aceptarla de nuevo antes de seguir.',
             ],
           },
         ],
@@ -141,7 +152,8 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
           {
             heading: 'Who is responsible',
             paragraphs: [
-              `${controller} is responsible for the data you keep in Monity. Write to ${contactEmail} with any question, request or complaint.`,
+              `${controller} is responsible for the data you keep in Monity and personally answers questions, requests and complaints.`,
+              `Location: ${location}, Colombia. Email: ${contactEmail}. Phone: ${phone}.`,
             ],
           },
           {
@@ -197,10 +209,17 @@ export function getLegalDocument(name: LegalDocumentName, locale: AppLocale, con
             ],
           },
           {
-            heading: 'Security, age and changes',
+            heading: 'Security and age',
             paragraphs: [
               'The connection is encrypted, and the rules of the database stop one account from reading the data of another. No system is infallible: if an incident affects you, you will be told, and the authority will be notified when required.',
-              'Monity is for people over 18. If this policy changes in an important way, you will be asked to accept it again before you continue.',
+              'Monity is for people over 18.',
+            ],
+          },
+          {
+            heading: 'Validity and changes',
+            paragraphs: [
+              `This policy applies from ${effectiveDate}. The database is kept while Monity is running, and the data of each person, while their account exists.`,
+              'If this policy changes in an important way, you will be asked to accept it again before you continue.',
             ],
           },
         ],

@@ -143,6 +143,9 @@ async function main() {
     // Never used: the test stops before the request leaves.
     OPENROUTER_API_KEY: 'journey-key',
     LEGAL_VERSION: 'journey-1',
+    LEGAL_EFFECTIVE_DATE: '2027-01-15',
+    LEGAL_LOCATION: 'Ciudad Ficticia',
+    LEGAL_PHONE: '+57 300 000 0000',
     LEGAL_CONTROLLER: 'Persona Ficticia',
     LEGAL_CONTACT_EMAIL: 'contacto@example.com',
     LEGAL_DATA_REGIONS: 'Estados Unidos',
