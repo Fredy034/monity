@@ -4,11 +4,12 @@ import {
   createContext,
   useContext,
   useEffect,
-  useState,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from 'react';
+
+import { useDeviceState } from '@/lib/use-device-state';
 
 const FINANCIAL_PRIVACY_STORAGE_KEY = 'monity.finance.valuesHidden';
 
@@ -21,19 +22,16 @@ type FinancialPrivacyContextValue = {
 
 const FinancialPrivacyContext = createContext<FinancialPrivacyContextValue | null>(null);
 
-export function FinancialPrivacyProvider({ children }: { children: ReactNode }) {
-  const [isHidden, setIsHidden] = useState(false);
-  const [isReady, setIsReady] = useState(false);
+function readIsHidden() {
+  try {
+    return window.localStorage.getItem(FINANCIAL_PRIVACY_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
-  useEffect(() => {
-    try {
-      setIsHidden(window.localStorage.getItem(FINANCIAL_PRIVACY_STORAGE_KEY) === '1');
-    } catch {
-      setIsHidden(false);
-    } finally {
-      setIsReady(true);
-    }
-  }, []);
+export function FinancialPrivacyProvider({ children }: { children: ReactNode }) {
+  const [isHidden, setIsHidden, isReady] = useDeviceState(false, readIsHidden);
 
   useEffect(() => {
     if (!isReady) return;

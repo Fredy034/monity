@@ -290,7 +290,7 @@ Las categorías incluidas se guardan en inglés. [category-names](../lib/i18n/ca
 
 ### Llamadas desde las pantallas
 
-Los componentes llaman a la API con [apiJson y apiRequest](../lib/api-client.ts), que convierten cualquier fallo en ApiError. [api-errors.ts](../lib/i18n/api-errors.ts) traduce los códigos sobre los que la persona puede actuar. Los demás usan el mensaje de la pantalla y nunca el texto del servidor. Al añadir un mensaje en [validation.ts](../lib/finance/validation.ts), añade su traducción. Una prueba lo exige. [usePendingAction](../lib/use-pending-action.ts) evita envíos duplicados.
+Los componentes llaman a la API con [apiJson y apiRequest](../lib/api-client.ts), que convierten cualquier fallo en ApiError. [api-errors.ts](../lib/i18n/api-errors.ts) traduce los códigos sobre los que la persona puede actuar. Los demás usan el mensaje de la pantalla y nunca el texto del servidor. Al añadir un mensaje en [validation.ts](../lib/finance/validation.ts), añade su traducción. Una prueba lo exige. [usePendingAction](../lib/use-pending-action.ts) evita envíos duplicados. Para cargar datos al abrir una pantalla usa [useLoadEffect](../lib/use-load-effect.ts), y para partir de un valor que solo conoce el navegador, como una preferencia guardada, [useDeviceState](../lib/use-device-state.ts). Así ningún efecto cambia el estado directamente, que es lo que exige el lint.
 
 ## Finanzas
 

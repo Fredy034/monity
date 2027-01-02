@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { DeleteConfirmDialog } from '@/components/finance/delete-confirm-dialog';
 import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
@@ -15,6 +15,8 @@ import { formatDateOnlyInTimeZone } from '@/lib/finance/recurring';
 import { localizeCategories } from '@/lib/i18n/category-names';
 import { MAX_NAME_LENGTH } from '@/lib/finance/validation';
 import { useI18n } from '@/lib/i18n/client';
+import { useDeviceState } from '@/lib/use-device-state';
+import { useLoadEffect } from '@/lib/use-load-effect';
 import { usePendingAction } from '@/lib/use-pending-action';
 
 const DEFAULT_RECURRING_CURRENCIES = ['COP', 'EUR', 'USD'];
@@ -108,7 +110,8 @@ export function RecurringExpensesManager() {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('0');
   const [currency, setCurrency] = useState('');
-  const [timezone, setTimezone] = useState('UTC');
+  // The server does not know the time zone of the device.
+  const [timezone, setTimezone] = useDeviceState('UTC', getBrowserTimeZone);
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [startDate, setStartDate] = useState(todayDateOnly());
@@ -167,14 +170,7 @@ export function RecurringExpensesManager() {
     }
   }, [reportError, t]);
 
-  // Set after hydration: the server does not know the time zone of the device.
-  useEffect(() => {
-    setTimezone(getBrowserTimeZone());
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoadEffect(load);
 
   async function onCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
