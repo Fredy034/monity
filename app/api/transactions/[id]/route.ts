@@ -36,6 +36,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return jsonError(400, 'TRANSFER_AMOUNT_MISMATCH', 'Same-currency transfers must use the same source and destination amount.');
   }
 
+  const { data: current, error: currentError } = await client.database
+    .from('transactions')
+    .select('investment_id')
+    .eq('id', id)
+    .eq('user_id', session.user.id)
+    .maybeSingle();
+  if (currentError) return jsonError(500, 'TRANSACTION_READ_FAILED', currentError.message);
+  // It would no longer match its CDT.
+  if (current?.investment_id) {
+    return jsonError(409, 'TRANSACTION_FROM_INVESTMENT', 'This transaction belongs to an investment.');
+  }
+
   const exchangeRate = parsed.value.type === 'transfer'
     ? Number((parsed.value.transfer_amount! / parsed.value.amount).toFixed(8))
     : null;

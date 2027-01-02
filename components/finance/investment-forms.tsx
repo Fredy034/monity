@@ -1,0 +1,383 @@
+'use client';
+
+import { type FormEvent, useId, useState } from 'react';
+
+import { useFinancialPrivacy } from '@/components/finance/financial-privacy-provider';
+import { StyledSelect } from '@/components/finance/styled-select';
+import { financeUi } from '@/components/finance/ui';
+import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
+import { RadioCard } from '@/components/ui/radio-card';
+import { apiRequest } from '@/lib/api-client';
+import { formatDateOnly, localDateOnly } from '@/lib/finance/dates';
+import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
+import { addMonths, estimateGain, type Investment } from '@/lib/finance/investments';
+import { useI18n } from '@/lib/i18n/client';
+import { usePendingAction } from '@/lib/use-pending-action';
+
+export type InvestmentAccount = {
+  id: string;
+  name: string;
+  currency: string;
+  current_balance: number;
+  is_active: boolean;
+};
+
+type FormProps = {
+  accounts: InvestmentAccount[];
+  onSaved: () => Promise<void>;
+  onCancel: () => void;
+  /** The dialog cannot be closed while this is true. */
+  onBusyChange: (isBusy: boolean) => void;
+};
+
+const TERMS = [1, 2, 3, 4, 5, 6, 9, 12, 18, 24, 36, 48, 60];
+
+function useSave({ onSaved, onBusyChange }: Pick<FormProps, 'onSaved' | 'onBusyChange'>) {
+  const { t, errorText } = useI18n();
+  const [error, setError] = useState<string | null>(null);
+  const { isPending, run } = usePendingAction();
+
+  async function save(path: string, method: string, body: unknown) {
+    await run(async () => {
+      setError(null);
+      onBusyChange(true);
+      try {
+        await apiRequest(path, { method, body });
+        await onSaved();
+      } catch (reason) {
+        setError(errorText(reason, t('investments.saveFailed')));
+      } finally {
+        onBusyChange(false);
+      }
+    });
+  }
+
+  return { error, isPending, save };
+}
+
+function Summary({ rows, note }: { rows: Array<{ label: string; value: string; tone?: string }>; note?: string }) {
+  return (
+    <div className={`${financeUi.panelSoft} text-sm`}>
+      <dl className='space-y-2'>
+        {rows.map((row) => (
+          <div key={row.label} className='flex flex-wrap justify-between gap-x-3'>
+            <dt className='text-content-muted'>{row.label}</dt>
+            <dd className={`font-semibold ${row.tone ?? 'text-content'}`}>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {note ? <p className='mt-3 text-xs text-content-subtle'>{note}</p> : null}
+    </div>
+  );
+}
+
+function FormFooter({ error, isPending, onCancel, label }: {
+  error: string | null;
+  isPending: boolean;
+  onCancel: () => void;
+  label: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      {error ? (
+        <p role='alert' className={financeUi.errorBanner}>
+          {error}
+        </p>
+      ) : null}
+      <div className='flex flex-wrap justify-end gap-2'>
+        <Button onClick={onCancel} disabled={isPending}>
+          {t('common.cancel')}
+        </Button>
+        <Button type='submit' variant='primary' disabled={isPending}>
+          {isPending ? t('common.saving') : label}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function RateAndTerm({ rate, term, onRate, onTerm }: {
+  rate: string;
+  term: string;
+  onRate: (value: string) => void;
+  onTerm: (value: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const plural = new Intl.PluralRules(locale);
+  const terms = [...new Set([...TERMS, Number(term)])].sort((a, b) => a - b);
+
+  return (
+    <>
+      <Field label={t('investments.rate')}>
+        <input
+          type='number'
+          inputMode='decimal'
+          step='0.001'
+          min='0'
+          max='100'
+          className={financeUi.input}
+          value={rate}
+          onChange={(event) => onRate(event.target.value)}
+          required
+        />
+      </Field>
+      <Field label={t('investments.term')}>
+        <StyledSelect value={term} onChange={(event) => onTerm(event.target.value)}>
+          {terms.map((months) => (
+            <option key={months} value={months}>
+              {t(plural.select(months) === 'one' ? 'investments.months_one' : 'investments.months_other').replace(
+                '{count}',
+                String(months),
+              )}
+            </option>
+          ))}
+        </StyledSelect>
+      </Field>
+    </>
+  );
+}
+
+function AmountInput({ value, onChange, ...props }: {
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <input
+      {...props}
+      type='number'
+      inputMode='decimal'
+      step='0.01'
+      min='0.01'
+      max='999999999999.99'
+      className={financeUi.input}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      required
+    />
+  );
+}
+
+/** Registers a CDT, or corrects an active one. */
+export function InvestmentForm({ accounts, investment, ...props }: FormProps & { investment?: Investment }) {
+  const { t, locale } = useI18n();
+  const { shouldMask } = useFinancialPrivacy();
+  const { error, isPending, save } = useSave(props);
+  const groupName = useId();
+  // The money of a renewed CDT came from the one before it, so only its rate and term can change.
+  const isRenewal = Boolean(investment?.renewed_from_id);
+  const options = accounts.filter((item) => item.is_active || item.id === investment?.account_id);
+  const [accountId, setAccountId] = useState(investment?.account_id ?? options[0]?.id ?? '');
+  const [principal, setPrincipal] = useState(investment ? String(investment.principal) : '');
+  const [rate, setRate] = useState(investment ? String(investment.annual_rate) : '');
+  const [startDate, setStartDate] = useState(() => investment?.start_date ?? localDateOnly());
+  const [term, setTerm] = useState(String(investment?.term_months ?? 12));
+  const [isDeducted, setIsDeducted] = useState(investment?.is_deducted ?? true);
+
+  const account = options.find((item) => item.id === accountId);
+  const amount = Number(principal);
+  const gain = estimateGain(amount, Number(rate), Number(term));
+  const money = (value: number) =>
+    displayFinancialValue(formatMoney(value, { locale, currency: account?.currency }), shouldMask);
+  // The balance already lacks the amount that this CDT took before the correction.
+  const taken = investment?.is_deducted && investment.account_id === accountId ? investment.principal : 0;
+  const balance = (account?.current_balance ?? 0) + taken - (isDeducted ? amount : 0);
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    void save(investment ? `/api/investments/${investment.id}` : '/api/investments', investment ? 'PATCH' : 'POST', {
+      accountId,
+      principal: amount,
+      annualRate: rate,
+      startDate,
+      termMonths: Number(term),
+      isDeducted,
+    });
+  }
+
+  return (
+    <form className='space-y-4' onSubmit={onSubmit}>
+      <div className='grid gap-3 sm:grid-cols-2'>
+        {isRenewal ? (
+          <p className={`${financeUi.mutedText} sm:col-span-2`}>{t('investments.renewalEditHelp')}</p>
+        ) : (
+          <>
+            <Field label={t('investments.sourceAccount')} className='sm:col-span-2'>
+              <StyledSelect value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+                {options.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} · {item.currency}
+                  </option>
+                ))}
+              </StyledSelect>
+            </Field>
+            <Field label={`${t('investments.principal')} (${account?.currency ?? ''})`}>
+              <AmountInput value={principal} onChange={setPrincipal} />
+            </Field>
+            <Field label={t('investments.startDate')}>
+              <input
+                type='date'
+                className={financeUi.input}
+                value={startDate}
+                onChange={(event) => setStartDate(event.target.value)}
+                required
+              />
+            </Field>
+          </>
+        )}
+        <RateAndTerm rate={rate} term={term} onRate={setRate} onTerm={setTerm} />
+      </div>
+
+      {isRenewal ? null : (
+        <fieldset className='space-y-2'>
+          <legend className='mb-2 text-sm font-medium text-content-muted'>{t('investments.deductedQuestion')}</legend>
+          <RadioCard
+            name={groupName}
+            label={t('investments.deductNow')}
+            help={t('investments.deductNowHelp')}
+            checked={isDeducted}
+            onSelect={() => setIsDeducted(true)}
+          />
+          <RadioCard
+            name={groupName}
+            label={t('investments.alreadyDeducted')}
+            help={t('investments.alreadyDeductedHelp')}
+            checked={!isDeducted}
+            onSelect={() => setIsDeducted(false)}
+          />
+        </fieldset>
+      )}
+
+      <Summary
+        rows={[
+          ...(isRenewal || !account
+            ? []
+            : [
+                {
+                  label: t('investments.balanceAfter').replace('{account}', () => account.name),
+                  value: money(balance),
+                  tone: balance < 0 ? 'text-negative' : undefined,
+                },
+              ]),
+          { label: t('investments.maturesOn'), value: startDate ? formatDateOnly(addMonths(startDate, Number(term)), locale) : '—' },
+          { label: t('investments.estimatedGain'), value: money(gain), tone: 'text-positive' },
+          { label: t('investments.expectedTotal'), value: money(amount + gain) },
+        ]}
+        note={t('investments.beforeTax')}
+      />
+      <FormFooter error={error} isPending={isPending} onCancel={props.onCancel} label={t('investments.save')} />
+    </form>
+  );
+}
+
+/** Ends a CDT: its money returned to an account, or opened another CDT. */
+export function InvestmentCloseForm({ accounts, investment, ...props }: FormProps & { investment: Investment }) {
+  const { t, locale } = useI18n();
+  const { shouldMask } = useFinancialPrivacy();
+  const { error, isPending, save } = useSave(props);
+  const groupName = useId();
+  const options = accounts.filter((item) => item.is_active && item.currency === investment.currency);
+  const [isRenewed, setIsRenewed] = useState(false);
+  const [finalAmount, setFinalAmount] = useState('');
+  const [closedOn, setClosedOn] = useState(() => {
+    const today = localDateOnly();
+    return investment.maturity_date < today ? investment.maturity_date : today;
+  });
+  const [accountId, setAccountId] = useState(
+    (options.find((item) => item.id === investment.account_id) ?? options[0])?.id ?? '',
+  );
+  const [rate, setRate] = useState(String(investment.annual_rate));
+  const [term, setTerm] = useState(String(investment.term_months));
+
+  const amount = Number(finalAmount);
+  const gain = finalAmount ? amount - investment.principal : 0;
+  const earlierGain = investment.principal - investment.contributed;
+  const account = options.find((item) => item.id === accountId);
+  const money = (value: number) =>
+    displayFinancialValue(formatMoney(value, { locale, currency: investment.currency }), shouldMask);
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    void save(`/api/investments/${investment.id}/close`, 'POST', {
+      outcome: isRenewed ? 'renewed' : 'collected',
+      finalAmount: amount,
+      closedOn,
+      ...(isRenewed ? { annualRate: rate, termMonths: Number(term) } : { accountId }),
+    });
+  }
+
+  return (
+    <form className='space-y-4' onSubmit={onSubmit}>
+      <fieldset className='space-y-2'>
+        <legend className='mb-2 text-sm font-medium text-content-muted'>{t('investments.closeQuestion')}</legend>
+        <RadioCard
+          name={groupName}
+          label={t('investments.collected')}
+          help={t('investments.collectedHelp')}
+          checked={!isRenewed}
+          onSelect={() => setIsRenewed(false)}
+        />
+        <RadioCard
+          name={groupName}
+          label={t('investments.renewed')}
+          help={t('investments.renewedHelp')}
+          checked={isRenewed}
+          onSelect={() => setIsRenewed(true)}
+        />
+      </fieldset>
+
+      <div className='grid gap-3 sm:grid-cols-2'>
+        <Field label={`${t(isRenewed ? 'investments.renewedAmount' : 'investments.receivedAmount')} (${investment.currency})`}>
+          <AmountInput value={finalAmount} onChange={setFinalAmount} />
+        </Field>
+        <Field label={t(isRenewed ? 'investments.renewedOn' : 'investments.receivedOn')}>
+          <input
+            type='date'
+            className={financeUi.input}
+            min={investment.start_date}
+            value={closedOn}
+            onChange={(event) => setClosedOn(event.target.value)}
+            required
+          />
+        </Field>
+        {isRenewed ? (
+          <RateAndTerm rate={rate} term={term} onRate={setRate} onTerm={setTerm} />
+        ) : (
+          <Field label={t('investments.destinationAccount')} className='sm:col-span-2'>
+            <StyledSelect value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
+              {options.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </StyledSelect>
+          </Field>
+        )}
+      </div>
+
+      <Summary
+        rows={[
+          { label: t('investments.principal'), value: money(investment.principal) },
+          {
+            label: t(gain < 0 ? 'investments.difference' : 'investments.realGain'),
+            value: money(gain),
+            tone: gain < 0 ? 'text-negative' : 'text-positive',
+          },
+          ...(earlierGain > 0 && !isRenewed
+            ? [{ label: t('investments.earlierGain'), value: money(earlierGain), tone: 'text-positive' }]
+            : []),
+          {
+            label: isRenewed
+              ? t('investments.newPrincipal')
+              : t('investments.entersAccount').replace('{account}', () => account?.name ?? ''),
+            value: money(amount),
+          },
+        ]}
+        note={t(isRenewed ? 'investments.renewNote' : 'investments.collectNote')}
+      />
+      <FormFooter error={error} isPending={isPending} onCancel={props.onCancel} label={t('common.save')} />
+    </form>
+  );
+}

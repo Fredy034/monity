@@ -360,3 +360,68 @@ export function parseTransactionFilters(params: URLSearchParams) {
 export function signedAmount(type: TransactionType, amount: number): number {
   return type === 'transfer' ? 0 : type === 'expense' ? -amount : amount;
 }
+
+/** NUMERIC(14, 2) in the database holds up to twelve digits before the decimals. */
+const MAX_AMOUNT = 999_999_999_999.99;
+
+function parseRateAndTerm(input: Record<string, unknown>) {
+  // An empty field is not a rate of zero.
+  const rate = input.annualRate === '' || input.annualRate === null ? NaN : Number(input.annualRate);
+  const term = Number(input.termMonths);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+    return { ok: false as const, message: 'The rate must be between 0 and 100.' };
+  }
+  if (!Number.isInteger(term) || term < 1 || term > 120) return { ok: false as const, message: 'Invalid term.' };
+  return { ok: true as const, value: { p_annual_rate: Number(rate.toFixed(3)), p_term_months: term } };
+}
+
+export function parseInvestmentPayload(input: unknown) {
+  if (!isObject(input)) return { ok: false as const, message: 'Invalid payload.' };
+
+  const accountId = parseUuid(input.accountId);
+  const principal = parseAmount(input.principal);
+  const startDate = parseIsoDate(input.startDate);
+
+  if (!accountId) return { ok: false as const, message: 'Associated account is required.' };
+  if (principal === null || principal <= 0) return { ok: false as const, message: 'Amount must be greater than 0.' };
+  if (principal > MAX_AMOUNT) return { ok: false as const, message: 'The amount is too large.' };
+  if (!startDate) return { ok: false as const, message: 'Invalid start date.' };
+  if (typeof input.isDeducted !== 'boolean') return { ok: false as const, message: 'Invalid payload.' };
+  const terms = parseRateAndTerm(input);
+  if (!terms.ok) return terms;
+
+  return {
+    ok: true as const,
+    value: {
+      p_account_id: accountId,
+      p_principal: principal,
+      p_start_date: startDate,
+      p_is_deducted: input.isDeducted,
+      ...terms.value,
+    },
+  };
+}
+
+export function parseInvestmentClosePayload(input: unknown) {
+  if (!isObject(input)) return { ok: false as const, message: 'Invalid payload.' };
+
+  const finalAmount = parseAmount(input.finalAmount);
+  const closedOn = parseIsoDate(input.closedOn);
+
+  if (finalAmount === null || finalAmount <= 0) return { ok: false as const, message: 'Amount must be greater than 0.' };
+  if (finalAmount > MAX_AMOUNT) return { ok: false as const, message: 'The amount is too large.' };
+  if (!closedOn) return { ok: false as const, message: 'Invalid transaction date.' };
+  const common = { p_final_amount: finalAmount, p_closed_on: closedOn };
+
+  if (input.outcome === 'collected') {
+    const accountId = parseUuid(input.accountId);
+    if (!accountId) return { ok: false as const, message: 'Associated account is required.' };
+    return { ok: true as const, action: 'collect_investment', value: { ...common, p_account_id: accountId } };
+  }
+  if (input.outcome === 'renewed') {
+    const terms = parseRateAndTerm(input);
+    if (!terms.ok) return terms;
+    return { ok: true as const, action: 'renew_investment', value: { ...common, ...terms.value } };
+  }
+  return { ok: false as const, message: 'Invalid payload.' };
+}

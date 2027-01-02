@@ -495,7 +495,7 @@ export function TransactionsManager() {
                 </p>
                 {tx.type === 'adjustment' ? (
                   <span className='rounded-full border border-line bg-surface-muted px-2 py-0.5 text-xs font-medium text-content-muted'>
-                    {t('transactions.adjustment')}
+                    {t(tx.investment_id ? 'transactions.investment' : 'transactions.adjustment')}
                   </span>
                 ) : tx.type === 'transfer' ? (
                   <span className='rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'>
@@ -521,18 +521,29 @@ export function TransactionsManager() {
                   shouldMask,
                 )}
               </p>
-              <Button type='button' variant='secondary' fullWidthOnMobile onClick={() => setEditingTx(tx)}>
-                {t('common.edit')}
-              </Button>
-              <Button
-                type='button'
-                variant='danger'
-                fullWidthOnMobile
-                onClick={() => setDeleteTarget(tx)}
-                disabled={isDeleting}
-              >
-                {t('common.delete')}
-              </Button>
+              {tx.investment_id ? (
+                <Link
+                  href={withLocale('/investments')}
+                  className={`${financeUi.secondaryButton} col-span-2 w-full sm:w-auto`}
+                >
+                  {t('transactions.viewInvestment')}
+                </Link>
+              ) : (
+                <>
+                  <Button type='button' variant='secondary' fullWidthOnMobile onClick={() => setEditingTx(tx)}>
+                    {t('common.edit')}
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='danger'
+                    fullWidthOnMobile
+                    onClick={() => setDeleteTarget(tx)}
+                    disabled={isDeleting}
+                  >
+                    {t('common.delete')}
+                  </Button>
+                </>
+              )}
             </div>
           </article>
         ))}

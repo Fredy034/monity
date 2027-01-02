@@ -38,6 +38,7 @@ type DashboardPayload = {
   currency_summaries: Array<{
     currency: string;
     total_balance: number;
+    invested_amount: number;
     month_income: number;
     month_expense: number;
     month_net: number;
@@ -59,6 +60,7 @@ type DashboardPayload = {
     amount: number;
     description: string | null;
     transaction_date: string;
+    investment_id?: string | null;
   }>;
   spending_by_category: Array<{
     category_id: string;
@@ -430,7 +432,7 @@ export function DashboardOverview() {
             ) : null}
             <div className='grid grid-cols-2 gap-3 xl:grid-cols-4'>
               <StatCard
-                label={t('dashboard.totalBalance')}
+                label={t(summary.invested_amount > 0 ? 'investments.available' : 'dashboard.totalBalance')}
                 value={summary.total_balance}
                 currency={summary.currency}
                 locale={locale}
@@ -459,6 +461,24 @@ export function DashboardOverview() {
                 locale={locale}
                 tone='text-negative'
               />
+              {summary.invested_amount > 0 ? (
+                <>
+                  <StatCard
+                    label={t('investments.invested')}
+                    value={summary.invested_amount}
+                    currency={summary.currency}
+                    locale={locale}
+                    tone='text-positive'
+                  />
+                  <StatCard
+                    label={t('investments.netWorth')}
+                    value={summary.total_balance + summary.invested_amount}
+                    currency={summary.currency}
+                    locale={locale}
+                    tone={summary.total_balance + summary.invested_amount < 0 ? 'text-negative' : 'text-content'}
+                  />
+                </>
+              ) : null}
             </div>
           </section>
         ))}
@@ -544,7 +564,7 @@ export function DashboardOverview() {
                       <p className='text-xs text-content-subtle'>{formatDateOnly(item.transaction_date, locale)}</p>
                       {item.type === 'adjustment' ? (
                         <span className='rounded-full border border-line bg-surface-muted px-2 py-0.5 text-xs font-medium text-content-muted'>
-                          {t('transactions.adjustment')}
+                          {t(item.investment_id ? 'transactions.investment' : 'transactions.adjustment')}
                         </span>
                       ) : item.type === 'transfer' ? (
                         <span className='rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'>

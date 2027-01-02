@@ -77,7 +77,7 @@ export async function GET(request: Request) {
 
   let query = client.database
     .from('transactions')
-    .select('id, account_id, category_id, transfer_account_id, transfer_amount, exchange_rate, transfer_source_currency, transfer_destination_currency, type, amount, description, transaction_date, created_at, updated_at')
+    .select('id, account_id, category_id, transfer_account_id, transfer_amount, exchange_rate, transfer_source_currency, transfer_destination_currency, type, amount, description, transaction_date, investment_id, created_at, updated_at')
     .eq('user_id', session.user.id)
     .order('transaction_date', { ascending: false })
     .order('id', { ascending: false })

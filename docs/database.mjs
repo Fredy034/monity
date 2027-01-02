@@ -4,7 +4,7 @@ const groups = [
   ['accounts', 'transactions', 'categories'],
   ['recurring_expense_amounts', 'recurring_expenses', 'budgets'],
   ['ai_insight_usage', 'recurring_expense_occurrences', 'finance_reminder_dismissals'],
-  ['exchange_rates', 'user_acceptances']
+  ['exchange_rates', 'user_acceptances', 'investments']
 ]
 const migrations = {
   auth_users: '001_auth', user_profiles: '001_auth',
@@ -12,7 +12,7 @@ const migrations = {
   transactions: '007_finance_multi_currency_transfers',
   recurring_expenses: '003_recurring_expenses', recurring_expense_amounts: '003_recurring_expenses',
   recurring_expense_occurrences: '003_recurring_expenses', exchange_rates: '005_recurring_expenses_timezone_currency',
-  ai_insight_usage: '006_security_remediations', user_acceptances: '011_privacy', finance_reminder_settings: '007_finance_multi_currency_transfers',
+  ai_insight_usage: '006_security_remediations', user_acceptances: '011_privacy', investments: '013_investments', finance_reminder_settings: '007_finance_multi_currency_transfers',
   finance_reminder_dismissals: '007_finance_multi_currency_transfers'
 }
 const cardinality = { '||': '1', 'o|': '0–1', 'o{': '0–N' }
