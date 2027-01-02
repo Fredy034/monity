@@ -38,6 +38,10 @@ export async function POST(request: Request) {
     return jsonError(500, 'RECURRING_JOB_FAILED', error.message);
   }
 
+  // It waits for migration 011 and never stops the job.
+  const purge = await client.database.rpc('purge_technical_records');
+  if (purge.error) console.error('Could not delete old technical records:', purge.error.code);
+
   const result = Array.isArray(data) ? data[0] : null;
   const processedUsers = Number(result?.processed_users ?? 0);
   // Absent until migration 010 is applied.

@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 
+import { PrivacyControls } from '@/components/finance/privacy-controls';
 import { financeUi } from '@/components/finance/ui';
 import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
@@ -73,62 +74,65 @@ export function ProfileSettingsForm({ initialDisplayName, initialEmail, avatarUr
   const initials = getInitials(displayName, initialEmail);
 
   return (
-    <div className='grid gap-6 lg:grid-cols-[1fr_320px]'>
-      <section className={financeUi.formCard}>
-        <div className='flex items-start justify-between gap-4 border-b border-line pb-4'>
-          <div>
-            <h2 className='text-lg font-semibold text-content'>{t('profile.detailsTitle')}</h2>
-            <p className='mt-1 text-sm text-content-muted'>{t('profile.detailsText')}</p>
-          </div>
-          <div className='hidden rounded-2xl border border-line bg-surface-muted p-2 sm:block'>
-            <div className='flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl bg-emerald-100 text-sm font-semibold text-emerald-700'>
-              {avatarUrl ? (
-                <Image
-                  alt={t('profile.accountLabel')}
-                  className='h-full w-full object-cover'
-                  src={avatarUrl}
-                  width={48}
-                  height={48}
-                />
-              ) : (
-                initials
-              )}
+    <div className='grid items-start gap-6 lg:grid-cols-[1fr_320px]'>
+      <div className='space-y-6'>
+        <section className={financeUi.formCard}>
+          <div className='flex items-start justify-between gap-4 border-b border-line pb-4'>
+            <div>
+              <h2 className='text-lg font-semibold text-content'>{t('profile.detailsTitle')}</h2>
+              <p className='mt-1 text-sm text-content-muted'>{t('profile.detailsText')}</p>
+            </div>
+            <div className='hidden rounded-2xl border border-line bg-surface-muted p-2 sm:block'>
+              <div className='flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl bg-emerald-100 text-sm font-semibold text-emerald-700'>
+                {avatarUrl ? (
+                  <Image
+                    alt={t('profile.accountLabel')}
+                    className='h-full w-full object-cover'
+                    src={avatarUrl}
+                    width={48}
+                    height={48}
+                  />
+                ) : (
+                  initials
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        <form className='mt-4 space-y-4' onSubmit={onSubmit}>
-          <Field label={t('profile.displayName')}>
-            <input
-              className={financeUi.input}
-              maxLength={80}
-              minLength={1}
-              name='displayName'
-              onChange={(event) => setDisplayName(event.target.value)}
-              placeholder={t('profile.displayNamePlaceholder')}
-              value={displayName}
-              required
-            />
-          </Field>
+          <form className='mt-4 space-y-4' onSubmit={onSubmit}>
+            <Field label={t('profile.displayName')}>
+              <input
+                className={financeUi.input}
+                maxLength={80}
+                minLength={1}
+                name='displayName'
+                onChange={(event) => setDisplayName(event.target.value)}
+                placeholder={t('profile.displayNamePlaceholder')}
+                value={displayName}
+                required
+              />
+            </Field>
 
-          <Field label={t('profile.email')} help={t('profile.emailHint')}>
-            <input
-              className={`${financeUi.input} cursor-not-allowed bg-surface-muted text-content-muted`}
-              value={initialEmail}
-              readOnly
-            />
-          </Field>
+            <Field label={t('profile.email')} help={t('profile.emailHint')}>
+              <input
+                className={`${financeUi.input} cursor-not-allowed bg-surface-muted text-content-muted`}
+                value={initialEmail}
+                readOnly
+              />
+            </Field>
 
-          <div className='flex flex-col gap-2 sm:flex-row sm:justify-end'>
-            <button type='button' className={financeUi.secondaryButton} onClick={() => router.back()}>
-              {t('common.cancel')}
-            </button>
-            <button type='submit' className={financeUi.primaryButton} disabled={isPending}>
-              {isPending ? t('profile.saving') : t('profile.saveChanges')}
-            </button>
-          </div>
-        </form>
-      </section>
+            <div className='flex flex-col gap-2 sm:flex-row sm:justify-end'>
+              <button type='button' className={financeUi.secondaryButton} onClick={() => router.back()}>
+                {t('common.cancel')}
+              </button>
+              <button type='submit' className={financeUi.primaryButton} disabled={isPending}>
+                {isPending ? t('profile.saving') : t('profile.saveChanges')}
+              </button>
+            </div>
+          </form>
+        </section>
+        <PrivacyControls email={initialEmail} />
+      </div>
 
       <aside className='space-y-4'>
         <div className={financeUi.panelSoft}>

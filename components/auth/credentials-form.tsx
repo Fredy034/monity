@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
 
+import { LegalCheckbox } from '@/components/legal/legal-checkbox';
 import { apiJson, ApiError } from '@/lib/api-client';
 import { useI18n } from '@/lib/i18n/client';
 import { safeNextPath } from '@/lib/safe-next-path';
@@ -18,9 +19,11 @@ type Props = {
   footerHref: string;
   footerLabel: string;
   showName?: boolean;
+  /** When there are legal texts to accept, their version. */
+  legalVersion?: string;
 };
 
-export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, footerLabel, showName = false }: Props) {
+export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, footerLabel, showName = false, legalVersion }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { t, withLocale, errorText } = useI18n();
@@ -30,6 +33,7 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [hasAcceptedLegal, setHasAcceptedLegal] = useState(false);
   const [error, setError] = useState<string | null>(() =>
     callbackError ? errorText({ code: callbackError }, t('auth.form.authFailed')) : null,
   );
@@ -61,7 +65,7 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
     try {
       const payload = await apiJson<{ requiresVerification?: boolean }>(endpoint, {
         method: 'POST',
-        body: { email, password, ...(showName ? { name } : {}) },
+        body: { email, password, ...(showName ? { name } : {}), ...(legalVersion ? { legalVersion } : {}) },
       });
 
       if (mode === 'sign-up' && payload.requiresVerification) {
@@ -133,6 +137,8 @@ export function CredentialsForm({ mode, endpoint, submitLabel, footerHref, foote
           placeholder='••••••••'
         />
       </div>
+
+      {legalVersion ? <LegalCheckbox checked={hasAcceptedLegal} onChange={setHasAcceptedLegal} /> : null}
 
       {error ? (
         <p

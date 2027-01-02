@@ -5,6 +5,7 @@ import { CredentialsForm } from '@/components/auth/credentials-form';
 import { withLocale } from '@/lib/i18n';
 import { getServerTranslator } from '@/lib/i18n/server';
 import { getResolvedSessionFromCookies } from '@/lib/insforge/session';
+import { getLegalConfig } from '@/lib/legal/config';
 import { cookies } from 'next/headers';
 
 export default async function SignUpPage() {
@@ -34,6 +35,7 @@ export default async function SignUpPage() {
         footerHref={withLocale(locale, '/sign-in')}
         footerLabel={t('auth.signUp.footer')}
         showName
+        legalVersion={getLegalConfig()?.version}
       />
     </AuthShell>
   );

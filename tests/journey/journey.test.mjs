@@ -15,7 +15,7 @@ async function signUp(email) {
   const response = await fetch(`${JOURNEY_APP_URL}/api/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password: PASSWORD, name: 'Persona Ficticia' }),
+    body: JSON.stringify({ email, password: PASSWORD, name: 'Persona Ficticia', legalVersion: 'journey-1' }),
   });
   assert.equal(response.status, 201, await response.text());
   const cookie = response.headers
@@ -31,6 +31,7 @@ async function signUp(email) {
 
   return {
     userId: token.user.id,
+    cookie,
     async api(path, method = 'GET', body) {
       const result = await fetch(`${JOURNEY_APP_URL}/api${path}`, {
         method,
@@ -178,6 +179,62 @@ test('from sign-up to a correct balance', async (t) => {
          ALTER TABLE public.recurring_expenses ENABLE TRIGGER USER;`);
     const partial = await runJob();
     assert.deepEqual([partial.status, partial.failed_users], [200, 1]);
+    sql(`UPDATE public.recurring_expenses SET timezone = 'UTC' WHERE user_id = '${luz.userId}'`);
+  });
+
+  await t.test('nobody uses the app without accepting the current legal texts', async () => {
+    const refused = await fetch(`${JOURNEY_APP_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'sin-aceptar@example.com', password: PASSWORD }),
+    });
+    assert.equal((await refused.json()).error, 'LEGAL_ACCEPTANCE_REQUIRED');
+    assert.equal(sql("SELECT count(*) FROM auth.users WHERE email = 'sin-aceptar@example.com'"), '0');
+
+    // Someone from before the texts, or who signed up with Google.
+    const sol = await signUp('sol@example.com');
+    sql(`DELETE FROM public.user_acceptances WHERE user_id = '${sol.userId}'`);
+    assert.equal((await sol.api('/accounts')).error, 'LEGAL_ACCEPTANCE_REQUIRED');
+    const page = await fetch(`${JOURNEY_APP_URL}/es/dashboard`, { headers: { cookie: sol.cookie }, redirect: 'manual' });
+    assert.match(page.headers.get('location') ?? (await page.text()), /\/es\/legal\/accept/);
+    assert.equal((await sol.api('/user/export')).status, 200);
+    assert.equal((await sol.api('/user/acceptances', 'POST', { version: 'otra' })).error, 'LEGAL_VERSION_CHANGED');
+    assert.equal((await sol.api('/user/acceptances', 'POST', { version: 'journey-1' })).status, 201);
+    assert.equal((await sol.api('/accounts')).status, 200);
+    assert.deepEqual((await ana.supabase(`/user_acceptances?user_id=eq.${sol.userId}`)).data, []);
+  });
+
+  await t.test('no totals leave for the AI before the person accepts the notice', async () => {
+    const body = { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1, currency: 'EUR' };
+    assert.equal((await ana.api('/insights', 'POST', body)).error, 'AI_NOTICE_REQUIRED');
+  });
+
+  await t.test('a person downloads all their data and deletes only their account', async () => {
+    const tables = ['accounts', 'transactions', 'recurring_expenses', 'recurring_expense_amounts', 'recurring_expense_occurrences', 'categories', 'budgets', 'user_profiles', 'user_acceptances'];
+    const count = (id) => sql(tables.map((name) => `SELECT count(*) FROM public.${name} WHERE user_id = '${id}'`).join(' UNION ALL '));
+    const own = (await luz.api('/accounts')).data.filter((item) => item.currency === 'EUR')[0];
+    const category = (await luz.api('/categories', 'POST', { name: 'Propia', type: 'expense' })).data;
+    assert.equal((await luz.api('/transactions', 'POST', { type: 'expense', amount: 1, accountId: own.id, categoryId: category.id, transactionDate: today, description: 'x' })).status, 201);
+    const other = (await luz.api('/accounts', 'POST', { name: 'Otra', type: 'bank', currency: 'EUR', initialBalance: 0 })).data;
+    const transfer = { type: 'transfer', amount: 1, transferAmount: 1, accountId: own.id, transferAccountId: other.id, transactionDate: today };
+    assert.equal((await luz.api('/transactions', 'POST', transfer)).status, 201);
+
+    const file = await luz.api('/user/export');
+    assert.ok(file.data.transactions.length >= 3);
+    assert.ok(Object.values(file.data).flat().every((row) => row.user_id === luz.userId));
+
+    const before = count(ana.userId);
+    assert.equal((await luz.api('/user/me', 'DELETE', { email: 'ana@example.com' })).error, 'CONFIRMATION_MISMATCH');
+    assert.equal((await ana.supabase('/rpc/delete_user_account', 'POST', { p_user_id: luz.userId })).status, 403);
+    assert.equal((await luz.api('/user/me', 'DELETE', { email: 'luz@example.com' })).status, 200);
+    assert.deepEqual([...new Set(count(luz.userId).split('\n'))], ['0']);
+    assert.equal(sql(`SELECT count(*) FROM auth.users WHERE id = '${luz.userId}'`), '0');
+    assert.equal(count(ana.userId), before);
+  });
+
+  await t.test('only old technical records are deleted', async () => {
+    sql(`INSERT INTO public.ai_insight_usage VALUES ('${ana.userId}', now() - INTERVAL '31 days', 1), ('${ana.userId}', now() - INTERVAL '1 day', 1)`);
+    assert.equal(sql('SELECT public.purge_technical_records()'), '1');
   });
 
   await t.test('an account with history is archived instead of deleted', async () => {

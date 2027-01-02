@@ -16,9 +16,10 @@ import { StyledSelect } from '@/components/finance/styled-select';
 import { TransactionForm } from '@/components/finance/transaction-form';
 import { financeUi } from '@/components/finance/ui';
 import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast-provider';
-import { apiJson } from '@/lib/api-client';
+import { ApiError, apiJson } from '@/lib/api-client';
 import { formatDateOnly, localFinancePeriod } from '@/lib/finance/dates';
 import { displayFinancialValue, formatMoney } from '@/lib/finance/formatting';
 import type { DashboardComparisons } from '@/lib/finance/dashboard-analytics';
@@ -98,6 +99,7 @@ export function DashboardOverview() {
   const [isExporting, setIsExporting] = useState(false);
   const [isGeneratingInsights, setIsGeneratingInsights] = useState(false);
   const [aiInsightResult, setAiInsightResult] = useState<AiInsightResult | null>(null);
+  const [isAiNoticeOpen, setIsAiNoticeOpen] = useState(false);
   const [aiInsightError, setAiInsightError] = useState<string | null>(null);
   const [canRenderCharts, setCanRenderCharts] = useState(false);
 
@@ -307,9 +309,10 @@ export function DashboardOverview() {
     }
   }
 
-  async function handleGenerateInsights() {
+  async function handleGenerateInsights(acceptedNotice = false) {
     setIsGeneratingInsights(true);
     setAiInsightError(null);
+    setIsAiNoticeOpen(false);
     try {
       const payload = await apiJson<{ data: AiInsightResult }>('/api/insights', {
         method: 'POST',
@@ -318,10 +321,15 @@ export function DashboardOverview() {
           month: selectedMonth,
           currency: defaultCurrency,
           ...(selectedAccountScope !== 'all' ? { accountId: selectedAccountScope } : {}),
+          ...(acceptedNotice ? { acceptedNotice } : {}),
         },
       });
       setAiInsightResult(payload.data);
     } catch (reason) {
+      if (reason instanceof ApiError && reason.code === 'AI_NOTICE_REQUIRED') {
+        setIsAiNoticeOpen(true);
+        return;
+      }
       setAiInsightError(errorText(reason, t('dashboard.aiAnalysisFailed')));
     } finally {
       setIsGeneratingInsights(false);
@@ -580,7 +588,7 @@ export function DashboardOverview() {
 
         <SmartInsights
           insights={deterministicInsights}
-          onGenerate={handleGenerateInsights}
+          onGenerate={() => void handleGenerateInsights()}
           isGenerating={isGeneratingInsights}
           aiResult={aiInsightResult}
           aiError={aiInsightError}
@@ -591,10 +599,30 @@ export function DashboardOverview() {
             generate: t('dashboard.generateDeeperAnalysis'),
             generating: t('dashboard.generatingAnalysis'),
             aiGenerated: t('dashboard.aiGenerated'),
-
+            aiNotice: t('dashboard.aiNoticeShort'),
+            aiLimits: t('dashboard.aiLimits'),
             retry: t('common.retry'),
           }}
         />
+
+        {isAiNoticeOpen && (
+          <Dialog
+            title={t('dashboard.aiNoticeTitle')}
+            closeLabel={t('common.cancel')}
+            onClose={() => setIsAiNoticeOpen(false)}
+          >
+            <p className='text-sm leading-6 text-content-muted'>{t('dashboard.aiNoticeText')}</p>
+            <p className='mt-3 text-sm leading-6 text-content-muted'>{t('dashboard.aiLimits')}</p>
+            <Button
+              data-autofocus
+              variant='primary'
+              className='mt-5 w-full'
+              onClick={() => void handleGenerateInsights(true)}
+            >
+              {t('dashboard.aiNoticeAccept')}
+            </Button>
+          </Dialog>
+        )}
 
         <Button
           className='w-full md:hidden'

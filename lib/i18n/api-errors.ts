@@ -15,8 +15,8 @@ const INVALID_REMINDER_SETTINGS: LocalizedText = {
   es: 'Esa configuración de recordatorios no es válida. Revísala e inténtalo de nuevo.',
 };
 const AI_UNAVAILABLE: LocalizedText = {
-  en: 'Deeper analysis is not available right now. Your private recommendations are still visible.',
-  es: 'El análisis más profundo no está disponible ahora. Tus recomendaciones privadas siguen visibles.',
+  en: 'Deeper analysis is not available right now. The recommendations from Monity are still visible.',
+  es: 'El análisis más profundo no está disponible ahora. Las recomendaciones de Monity siguen visibles.',
 };
 const WRONG_CREDENTIALS: LocalizedText = {
   en: 'The email or password is incorrect.',
@@ -65,6 +65,18 @@ export const API_ERROR_TEXT: Record<string, LocalizedText> = {
   ACCOUNT_HAS_ACTIVE_RECURRING: {
     en: 'This account still pays recurring expenses. Pause them or move them to another account first.',
     es: 'Esta cuenta todavía paga gastos recurrentes. Páusalos o pásalos a otra cuenta primero.',
+  },
+  LEGAL_ACCEPTANCE_REQUIRED: {
+    en: 'Accept the terms and the privacy policy to continue. Reload the page if you do not see them.',
+    es: 'Acepta los términos y la política de datos para continuar. Recarga la página si no los ves.',
+  },
+  LEGAL_VERSION_CHANGED: {
+    en: 'The legal texts changed. Reload the page and read them again.',
+    es: 'Los textos legales cambiaron. Recarga la página y léelos de nuevo.',
+  },
+  CONFIRMATION_MISMATCH: {
+    en: 'The email does not match the one of this account.',
+    es: 'El correo no coincide con el de esta cuenta.',
   },
   ACCOUNT_CURRENCY_LOCKED: {
     en: 'The currency of an account cannot be changed. Create another account with the new currency.',

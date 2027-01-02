@@ -5,6 +5,7 @@ import { FinanceShell } from '@/components/finance/finance-shell';
 import { withLocale } from '@/lib/i18n';
 import { getServerTranslator } from '@/lib/i18n/server';
 import { getResolvedSessionFromCookies } from '@/lib/insforge/session';
+import { requireLegalAcceptance } from '@/lib/legal/page';
 import { cookies } from 'next/headers';
 
 export default async function CategoriesPage() {
@@ -14,6 +15,7 @@ export default async function CategoriesPage() {
   if (!session) {
     redirect(withLocale(locale, `/sign-in?next=${encodeURIComponent(withLocale(locale, '/categories'))}`));
   }
+  await requireLegalAcceptance(session, locale);
 
   return (
     <FinanceShell

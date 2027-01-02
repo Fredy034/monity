@@ -26,6 +26,8 @@ export function SmartInsights({
     generate: string;
     generating: string;
     aiGenerated: string;
+    aiNotice: string;
+    aiLimits: string;
     retry: string;
   };
 }) {
@@ -90,6 +92,7 @@ export function SmartInsights({
               </div>
             ))}
           </div>
+          <p className='mt-3 text-xs text-content-muted'>{copy.aiLimits}</p>
         </div>
       ) : null}
       {aiError ? <p className='mt-3 text-sm text-negative'>{aiError}</p> : null}
@@ -101,6 +104,7 @@ export function SmartInsights({
       >
         {isGenerating ? copy.generating : aiError ? copy.retry : copy.generate}
       </button>
+      <p className='mt-2 text-xs text-content-subtle'>{copy.aiNotice}</p>
     </article>
   );
 }

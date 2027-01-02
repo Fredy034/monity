@@ -43,6 +43,9 @@ export type AiInsightResult = {
   observations: Array<{ title: string; explanation: string; action: string }>;
 };
 
+/** OpenRouter only uses providers that neither keep the request nor train with it, or refuses it. */
+export const AI_PROVIDER_POLICY = { provider: { data_collection: 'deny', zdr: true } } as const;
+
 type AiQuotaClient = {
   database: {
     rpc: (

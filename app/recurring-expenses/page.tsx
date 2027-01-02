@@ -6,6 +6,7 @@ import { RecurringExpensesManager } from '@/components/finance/recurring-expense
 import { withLocale } from '@/lib/i18n';
 import { getServerTranslator } from '@/lib/i18n/server';
 import { getResolvedSessionFromCookies } from '@/lib/insforge/session';
+import { requireLegalAcceptance } from '@/lib/legal/page';
 
 export default async function RecurringExpensesPage() {
   const session = await getResolvedSessionFromCookies(await cookies());
@@ -14,6 +15,7 @@ export default async function RecurringExpensesPage() {
   if (!session) {
     redirect(withLocale(locale, `/sign-in?next=${encodeURIComponent(withLocale(locale, '/recurring-expenses'))}`));
   }
+  await requireLegalAcceptance(session, locale);
 
   return (
     <FinanceShell
