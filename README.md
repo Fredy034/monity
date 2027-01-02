@@ -352,6 +352,8 @@ The app resolves its origin in order from `APP_URL`, `NEXT_PUBLIC_APP_URL`, then
 
 The legal texts in `lib/legal/documents.ts` are **drafts** that need professional review. They stay hidden until the seven `LEGAL_` variables have a value. `LEGAL_EFFECTIVE_DATE` uses the format `2027-01-31`, and `LEGAL_LOCATION` is the city and department of the person responsible. Apply migration 011 first. From then on, sign-up requires acceptance, and everyone else accepts on their next visit. Change `LEGAL_VERSION` to ask again.
 
+Vercel Web Analytics counts page visits without cookies or query parameters. `components/analytics.tsx` only loads on Vercel, and Web Analytics must be enabled in the Vercel project.
+
 Keep SUPABASE_SECRET_KEY, CRON_SECRET, RECURRING_CRON_TOKEN and OPENROUTER_API_KEY server-only.
 
 ## Setup and Run

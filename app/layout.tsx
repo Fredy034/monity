@@ -1,3 +1,4 @@
+import { Analytics } from '@/components/analytics';
 import { ToastProvider } from '@/components/ui/toast-provider';
 import { FinancialPrivacyProvider } from '@/components/finance/financial-privacy-provider';
 import { LegalFooter } from '@/components/legal/legal-footer';
@@ -60,6 +61,8 @@ export default async function RootLayout({
             </ToastProvider>
           </FinancialPrivacyProvider>
         </ThemeProvider>
+        {/* The script only exists on Vercel. */}
+        {process.env.VERCEL ? <Analytics /> : null}
       </body>
     </html>
   );

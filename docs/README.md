@@ -384,6 +384,8 @@ La [política y los términos](../lib/legal/documents.ts) son borradores que nec
 
 La tarea diaria borra el conteo de análisis con más de 30 días y los recordatorios descartados hace más de 13 meses. No borra cuentas inactivas.
 
+[Analytics](../components/analytics.tsx) cuenta las visitas con Vercel Web Analytics, sin cookies y sin los parámetros de la dirección. Solo se carga en Vercel y necesita que Web Analytics esté activado en el proyecto. La política de datos lo describe.
+
 ## Pagos recurrentes
 
 ### Fechas e importes
