@@ -357,6 +357,10 @@ export function DashboardOverview() {
 
   if (data.accounts.length === 0) return <FirstSteps />;
 
+  // Side by side only when both lists have a similar height, so neither card is left mostly blank.
+  // The empty budgets message is as tall as two rows.
+  const areListsSimilar = Math.abs(data.accounts.length - Math.max(data.budgets.length, 2)) <= 2;
+
   return (
     <div className='space-y-6'>
       {loadErrorBanner}
@@ -430,73 +434,88 @@ export function DashboardOverview() {
             {data.currency_summaries.length > 1 ? (
               <h2 className={`${financeUi.sectionTitle} mb-2`}>{summary.currency}</h2>
             ) : null}
-            <div className='grid grid-cols-2 gap-3 xl:grid-cols-4'>
-              <StatCard
-                label={t(summary.invested_amount > 0 ? 'investments.available' : 'dashboard.totalBalance')}
-                value={summary.total_balance}
+            <div className='grid gap-4 lg:grid-cols-2'>
+              <SummaryPanel
                 currency={summary.currency}
-                locale={locale}
-                tone={summary.total_balance < 0 ? 'text-negative' : 'text-content'}
-                isMain
+                main={
+                  summary.invested_amount > 0
+                    ? {
+                        label: t('investments.netWorth'),
+                        value: summary.total_balance + summary.invested_amount,
+                        tone: balanceTone(summary.total_balance + summary.invested_amount),
+                      }
+                    : {
+                        label: t('dashboard.totalBalance'),
+                        value: summary.total_balance,
+                        tone: balanceTone(summary.total_balance),
+                      }
+                }
+                details={
+                  summary.invested_amount > 0
+                    ? [
+                        {
+                          label: t('investments.available'),
+                          value: summary.total_balance,
+                          tone: balanceTone(summary.total_balance),
+                        },
+                        { label: t('investments.invested'), value: summary.invested_amount, tone: 'text-content' },
+                      ]
+                    : []
+                }
               />
-              <StatCard
-                label={t('dashboard.netMonth')}
-                value={summary.month_net}
+              <SummaryPanel
                 currency={summary.currency}
-                locale={locale}
-                tone={summary.month_net < 0 ? 'text-negative' : 'text-positive'}
-                isMain
+                main={{
+                  label: t('dashboard.netMonth'),
+                  value: summary.month_net,
+                  tone: summary.month_net < 0 ? 'text-negative' : 'text-positive',
+                }}
+                details={[
+                  { label: t('dashboard.incomeMonth'), value: summary.month_income, tone: 'text-positive' },
+                  { label: t('dashboard.expenseMonth'), value: summary.month_expense, tone: 'text-negative' },
+                ]}
               />
-              <StatCard
-                label={t('dashboard.incomeMonth')}
-                value={summary.month_income}
-                currency={summary.currency}
-                locale={locale}
-                tone='text-positive'
-              />
-              <StatCard
-                label={t('dashboard.expenseMonth')}
-                value={summary.month_expense}
-                currency={summary.currency}
-                locale={locale}
-                tone='text-negative'
-              />
-              {summary.invested_amount > 0 ? (
-                <>
-                  <StatCard
-                    label={t('investments.invested')}
-                    value={summary.invested_amount}
-                    currency={summary.currency}
-                    locale={locale}
-                    tone='text-positive'
-                  />
-                  <StatCard
-                    label={t('investments.netWorth')}
-                    value={summary.total_balance + summary.invested_amount}
-                    currency={summary.currency}
-                    locale={locale}
-                    tone={summary.total_balance + summary.invested_amount < 0 ? 'text-negative' : 'text-content'}
-                  />
-                </>
-              ) : null}
             </div>
           </section>
         ))}
 
-        <section className='grid gap-4 lg:grid-cols-2'>
-          <div className='grid grid-cols-1 content-start gap-4'>
-            <div className={financeUi.formCard}>
-              <h2 className={financeUi.sectionTitle}>{t('dashboard.budgetUsage')}</h2>
-              <div className='mt-3 space-y-3'>
-                {data.budgets.length === 0 ? (
-                  <div className={financeUi.emptyState}>{t('dashboard.noBudgets')}</div>
-                ) : null}
+        <section className={`grid gap-4 ${areListsSimilar ? 'lg:grid-cols-2' : ''}`}>
+          <div className={`${financeUi.formCard} @container min-w-0`}>
+            <h2 className={financeUi.sectionTitle}>{t('dashboard.accountBalances')}</h2>
+            <ul className='mt-2 grid gap-x-10 @2xl:grid-cols-2'>
+              {data.accounts.map((item) => (
+                <li
+                  key={item.id}
+                  className='flex min-w-0 items-baseline justify-between gap-4 border-b border-line py-3 text-sm'
+                >
+                  <span className='min-w-0 font-medium wrap-anywhere text-content'>{item.name}</span>
+                  <span
+                    className={`text-right font-semibold wrap-anywhere tabular-nums ${balanceTone(item.current_balance)}`}
+                  >
+                    {displayFinancialValue(
+                      formatMoney(item.current_balance, { locale, currency: item.currency }),
+                      shouldMask,
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className={`${financeUi.formCard} @container flex min-w-0 flex-col`}>
+            <h2 className={financeUi.sectionTitle}>{t('dashboard.budgetUsage')}</h2>
+            {data.budgets.length === 0 ? (
+              <p className={`${financeUi.emptyState} mt-3 grid flex-1 place-items-center`}>
+                {t('dashboard.noBudgets')}
+              </p>
+            ) : (
+              <ul className='mt-2 grid gap-x-10 @2xl:grid-cols-2'>
                 {data.budgets.map((item) => (
-                  <div key={item.id} className='rounded-xl border border-line bg-surface-muted p-3 text-sm'>
-                    <div className='flex flex-wrap items-center justify-between gap-2'>
-                      <span className='font-medium text-content'>{item.category_name}</span>
+                  <li key={item.id} className='min-w-0 border-b border-line py-3 text-sm'>
+                    <div className='flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1'>
+                      <span className='min-w-0 font-medium wrap-anywhere text-content'>{item.category_name}</span>
                       <span
-                        className={`max-w-full text-right break-all ${item.is_exceeded ? 'font-semibold text-negative' : 'text-content-muted'}`}
+                        className={`max-w-full wrap-anywhere tabular-nums ${item.is_exceeded ? 'font-semibold text-negative' : 'text-content-muted'}`}
                       >
                         {displayFinancialValue(
                           formatMoney(item.spent, { locale, currency: item.currency }),
@@ -509,59 +528,38 @@ export function DashboardOverview() {
                         )}
                       </span>
                     </div>
-                    <div className='mt-2 h-2 rounded-full bg-line'>
+                    <div className='mt-2 h-1.5 rounded-full bg-line'>
                       <div
-                        className={
-                          item.is_exceeded
-                            ? 'h-2 rounded-full bg-(--chart-expense)'
-                            : 'h-2 rounded-full bg-(--chart-balance)'
-                        }
+                        className={`h-full rounded-full ${item.is_exceeded ? 'bg-(--chart-expense)' : 'bg-(--chart-balance)'}`}
                         style={{ width: `${Math.min(item.utilization_percent, 100)}%` }}
                       />
                     </div>
-                  </div>
+                  </li>
                 ))}
-              </div>
-            </div>
-
-            <div className={financeUi.formCard}>
-              <h2 className={financeUi.sectionTitle}>{t('dashboard.accountBalances')}</h2>
-              <div className='mt-3 space-y-2'>
-                {data.accounts.length === 0 ? (
-                  <div className={financeUi.emptyState}>{t('dashboard.noAccounts')}</div>
-                ) : null}
-                {data.accounts.map((item) => (
-                  <div key={item.id} className={financeUi.listRow}>
-                    <span className='font-medium text-content'>{item.name}</span>
-                    <span
-                      className={`max-w-full text-right font-medium wrap-anywhere ${item.current_balance < 0 ? 'text-negative' : ''}`}
-                    >
-                      {displayFinancialValue(
-                        formatMoney(item.current_balance, { locale, currency: item.currency }),
-                        shouldMask,
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+              </ul>
+            )}
           </div>
+        </section>
 
-          <div className={financeUi.formCard}>
-            <h2 className={financeUi.sectionTitle}>{t('dashboard.recentTransactions')}</h2>
-            <div className='mt-3 space-y-2'>
-              {data.recent_transactions.length === 0 ? (
-                <div className={financeUi.emptyState}>{t('dashboard.noRecentTransactions')}</div>
-              ) : null}
+        <section className={`${financeUi.formCard} @container`}>
+          <h2 className={financeUi.sectionTitle}>{t('dashboard.recentTransactions')}</h2>
+          {data.recent_transactions.length === 0 ? (
+            <p className={`${financeUi.emptyState} mt-3`}>{t('dashboard.noRecentTransactions')}</p>
+          ) : (
+            <ul className='mt-2 divide-y divide-line'>
               {data.recent_transactions.map((item) => (
-                <div
+                <li
                   key={item.id}
-                  className='grid min-w-0 gap-3 rounded-xl border border-line bg-surface-muted px-3 py-3 text-sm min-[420px]:grid-cols-[minmax(0,1fr)_auto] min-[420px]:items-center'
+                  className='grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3 text-sm @2xl:grid-cols-[minmax(0,1fr)_12rem_7rem_11rem]'
                 >
-                  <div className='min-w-0'>
-                    <p className='font-medium text-content'>{item.description || t('dashboard.noDescription')}</p>
-                    <div className='mt-1 flex flex-wrap items-center gap-2'>
-                      <p className='text-xs text-content-subtle'>{formatDateOnly(item.transaction_date, locale)}</p>
+                  <p className='line-clamp-2 min-w-0 font-medium wrap-anywhere text-content @2xl:line-clamp-1'>
+                    {item.description || t('dashboard.noDescription')}
+                  </p>
+                  <div className='col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-2 @2xl:contents'>
+                    <p className='text-xs whitespace-nowrap text-content-subtle @2xl:col-start-3 @2xl:row-start-1'>
+                      {formatDateOnly(item.transaction_date, locale)}
+                    </p>
+                    <div className='min-w-0 @2xl:col-start-2 @2xl:row-start-1'>
                       {item.type === 'adjustment' ? (
                         <span className='rounded-full border border-line bg-surface-muted px-2 py-0.5 text-xs font-medium text-content-muted'>
                           {t(item.investment_id ? 'transactions.investment' : 'transactions.adjustment')}
@@ -579,7 +577,7 @@ export function DashboardOverview() {
                     </div>
                   </div>
                   <span
-                    className={`max-w-full break-all font-semibold min-[420px]:text-right ${item.type === 'income' || (item.type === 'adjustment' && item.amount > 0) ? 'text-positive' : item.type === 'transfer' ? 'text-transfer' : 'text-negative'}`}
+                    className={`col-start-2 row-start-1 max-w-40 text-right font-semibold wrap-anywhere tabular-nums @2xl:col-start-4 @2xl:max-w-none ${item.type === 'income' || (item.type === 'adjustment' && item.amount > 0) ? 'text-positive' : item.type === 'transfer' ? 'text-transfer' : 'text-negative'}`}
                   >
                     {displayFinancialValue(
                       `${item.type === 'income' || (item.type === 'adjustment' && item.amount > 0) ? '+' : item.type === 'transfer' ? '↔ ' : item.type === 'adjustment' ? '' : '-'}${formatMoney(
@@ -594,10 +592,10 @@ export function DashboardOverview() {
                       shouldMask,
                     )}
                   </span>
-                </div>
+                </li>
               ))}
-            </div>
-          </div>
+            </ul>
+          )}
         </section>
 
         <SmartInsights
@@ -690,33 +688,44 @@ export function DashboardOverview() {
   );
 }
 
-function StatCard({
-  label,
-  value,
+const balanceTone = (value: number) => (value < 0 ? 'text-negative' : 'text-content');
+
+type SummaryFigure = { label: string; value: number; tone: string };
+
+/** One main total with the figures that make it up. */
+function SummaryPanel({
   currency,
-  locale,
-  tone,
-  isMain = false,
+  main,
+  details,
 }: {
-  label: string;
-  value: number;
   currency: string;
-  locale: string;
-  tone: string;
-  /** Takes the full width on a phone. */
-  isMain?: boolean;
+  main: SummaryFigure;
+  details: SummaryFigure[];
 }) {
+  const { locale } = useI18n();
   const { shouldMask } = useFinancialPrivacy();
+  // A plain space lets a long amount wrap before the currency instead of inside it.
+  const money = (value: number) =>
+    displayFinancialValue(formatMoney(value, { locale, currency }).replaceAll('\u00a0', ' '), shouldMask);
 
   return (
-    <article
-      className={`min-w-0 rounded-xl border border-line bg-surface p-3 shadow-sm sm:p-4 ${isMain ? 'col-span-2 sm:col-span-1' : ''}`}
-    >
-      <p className='text-sm text-content-muted'>{label}</p>
-      <p className={`mt-1 font-semibold wrap-anywhere sm:text-xl ${isMain ? 'text-2xl' : 'text-sm'} ${tone}`}>
-        {/* A plain space lets a long amount wrap before the currency instead of inside it. */}
-        {displayFinancialValue(formatMoney(value, { locale, currency }).replaceAll('\u00a0', ' '), shouldMask)}
+    <article className={`${financeUi.formCard} flex min-w-0 flex-col justify-center`}>
+      <p className='text-sm text-content-muted'>{main.label}</p>
+      <p className={`mt-1 text-2xl font-semibold wrap-anywhere tabular-nums sm:text-3xl ${main.tone}`}>
+        {money(main.value)}
       </p>
+      {details.length > 0 ? (
+        <dl className='mt-4 grid grid-cols-2 gap-4 border-t border-line pt-3'>
+          {details.map((item) => (
+            <div key={item.label} className='min-w-0'>
+              <dt className='text-sm text-content-muted'>{item.label}</dt>
+              <dd className={`mt-0.5 text-sm font-semibold wrap-anywhere tabular-nums sm:text-base ${item.tone}`}>
+                {money(item.value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
     </article>
   );
 }
