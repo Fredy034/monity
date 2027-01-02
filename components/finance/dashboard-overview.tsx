@@ -108,7 +108,8 @@ export function DashboardOverview() {
   const [aiInsightError, setAiInsightError] = useState<string | null>(null);
   const [canRenderCharts, setCanRenderCharts] = useState(false);
 
-  const searchParams = useSearchParams();
+  // Only the address that opened the dashboard counts: later links to it keep the chosen month.
+  const [searchParams] = useState(useSearchParams());
   const [serverPeriod] = useState<FinancePeriod>(() => localFinancePeriod());
   const readPeriod = useCallback(
     () => parseFinancePeriodParams(new URLSearchParams(searchParams), localFinancePeriod()),
